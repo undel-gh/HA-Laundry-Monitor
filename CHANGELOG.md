@@ -14,7 +14,7 @@ retrospectively reconstructed here.
 
 No additional changes recorded.
 
-## [0.1.9] - 2026-11-24
+## [0.1.9] - 2026-12-02
 
 Stable maintenance release covering changes since the published 0.1.8 tag.
 
@@ -52,8 +52,12 @@ Stable maintenance release covering changes since the published 0.1.8 tag.
   [documentation index](docs/README.md). Versioned historical paths
   remain available at their original tags.
 - Intended stable publication: 0.1.9, prerelease=false, after release
-  checklist validation; no new field or HACS installation results
-  are claimed at preparation. #34 remains planned before 1.0.0.
+  checklist validation. Field observations on the installed candidate
+  cover five completed cycles and two active-cycle integration reloads.
+  Premature terminal-phase classification was confirmed in one cycle
+  without premature completion (#45); research is planned separately.
+  Fresh HACS installation and stable-channel checks remain unconfirmed.
+  #34 remains planned before 1.0.0.
 - Back up HA before upgrading; rollback to published 0.1.8 if necessary
   and restore a known-good backup.
 
