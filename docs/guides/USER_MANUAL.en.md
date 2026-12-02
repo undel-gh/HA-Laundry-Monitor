@@ -772,7 +772,13 @@ Diagnostics can include:
 - persisted snapshot information;
 - rejected transitions.
 
-For each `sources` entry in downloadable diagnostics, `available` means the reading is **usable by Laundry Monitor**, while `entity_available` means Home Assistant exposes a state other than `unknown`/`unavailable`. A numeric power reading with incompatible units (for example `45 V`) can therefore have `entity_available=true` but `available=false`; it will also appear in `required_sources_unavailable`. Invalid optional current affects only that source. The export preserves the original state, unit and timestamps to help identify the cause. Energy values are checked independently, without conversion into W/A.
+For each `sources` entry in downloadable diagnostics, `available` means the reading is **usable by Laundry Monitor**, while `entity_available` means Home Assistant exposes a state other than `unknown`/`unavailable`. A numeric power reading with incompatible units (for example `45 V`) can therefore have `entity_available=true` but `available=false`; it will also appear in `required_sources_unavailable`. Invalid optional current affects only that source. The export preserves numeric readings, recognized state/unit labels and timestamps to help identify the cause; arbitrary text and unrecognized labels are redacted. Energy values are checked independently, without conversion into W/A.
+
+### Privacy when sharing diagnostics
+
+Laundry Monitor redacts names and replaces configured source entity IDs in its own diagnostic payload (`data` in the downloaded JSON) with report-local aliases such as `sensor.source_1`. Repeated references to the same source share an alias within one report; aliases are not persistent identifiers. Unknown configuration fields and source attributes are omitted; unrecognized free-text states, units and transition reasons are redacted. Technical roles, availability, known units, numerical readings, timestamps, thresholds and recovery evidence remain useful for troubleshooting.
+
+**Review the complete file before sharing it publicly.** Home Assistant Core adds metadata outside the integration's diagnostic payload, including system/timezone information, installed integrations, setup times keyed by config-entry ID, and Repairs entries (which can include original names, source IDs and entry IDs). HA also constructs the download filename from entry/device identifiers and, for device exports, the device name. These fields are not controlled by the diagnostic exporter. Remove private details from the enclosing metadata and rename the file as needed. Measurements and exact timestamps can still reveal household activity. Logs, Recorder CSV and screenshots are not anonymized by this feature.
 
 For hybrid issues, enable the disabled hybrid diagnostic entities before collecting cycle history when practical.
 
