@@ -111,7 +111,7 @@ class RuntimeSnapshot:
     @classmethod
     def from_storage_dict(
         cls,
-        data: dict[str, Any],
+        data: object,
     ) -> RuntimeSnapshot | None:
         """Recover independent data without trusting corrupt cycle timing.
 
@@ -124,9 +124,12 @@ class RuntimeSnapshot:
     @classmethod
     def decode_storage_dict(
         cls,
-        data: dict[str, Any],
+        data: object,
     ) -> SnapshotReadResult:
         """Decode once and retain safe field-level corruption evidence."""
+        if not isinstance(data, dict):
+            return SnapshotReadResult(None, ("snapshot",))
+
         invalid: set[str] = set()
 
         def optional(
@@ -199,9 +202,9 @@ class RuntimeSnapshot:
                 "heating_detected_at", _optional_aware_datetime
             )
             heating_not_seen = flag("heating_not_seen")
-        except (TypeError, ValueError):
-            # Preserve the existing whole-snapshot rejection when the HA
-            # timestamp parser raises rather than returning None.
+        except (TypeError, ValueError, OverflowError):
+            # Preserve whole-snapshot rejection when a decoder raises
+            # rather than returning None, including conversion overflow.
             return SnapshotReadResult(None, tuple(sorted(invalid)))
         # A unit with no valid numeric energy value would be orphaned.
         # Keep valid amounts even if their unit is absent or corrupt, as
@@ -402,10 +405,7 @@ class LaundryStateStore:
         await self.async_load()
         if entry_id not in self._data:
             return SnapshotReadResult(None)
-        raw = self._data[entry_id]
-        if not isinstance(raw, dict):
-            return SnapshotReadResult(None, ("snapshot",))
-        return RuntimeSnapshot.decode_storage_dict(raw)
+        return RuntimeSnapshot.decode_storage_dict(self._data[entry_id])
 
     async def async_save(
         self,

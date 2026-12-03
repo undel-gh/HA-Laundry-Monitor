@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from custom_components.laundry_monitor import storage
 from custom_components.laundry_monitor.const import LaundryCycleState
 from custom_components.laundry_monitor.storage import (
     RuntimeSnapshot,
@@ -697,3 +698,31 @@ def test_decode_inactive_cycle_does_not_require_start_time() -> None:
     result = RuntimeSnapshot.decode_storage_dict(stored)
     assert result.snapshot is not None
     assert result.invalid_fields == ()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [None, [], ["cycle_state"], "private_payload", 42, False],
+)
+def test_decode_rejects_non_dict_payload(raw: object) -> None:
+    """Direct decoder callers retain safe rejection of invalid shapes."""
+    result = RuntimeSnapshot.decode_storage_dict(raw)
+    assert result.snapshot is None
+    assert result.invalid_fields == ("snapshot",)
+    assert RuntimeSnapshot.from_storage_dict(raw) is None
+
+
+def test_decode_rejects_propagated_conversion_overflow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unexpected decoder overflow follows structural rejection."""
+
+    def overflow(_value: object) -> None:
+        raise OverflowError("private_overflow_value")
+
+    monkeypatch.setattr(storage, "_optional_aware_datetime", overflow)
+    stored = _snapshot(LaundryCycleState.RUNNING).as_storage_dict()
+    result = RuntimeSnapshot.decode_storage_dict(stored)
+    assert result.snapshot is None
+    assert result.invalid_fields == ("last_state_change",)
+    assert RuntimeSnapshot.from_storage_dict(stored) is None
