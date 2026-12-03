@@ -816,6 +816,31 @@ Snapshot storage format/version remains unchanged; older valid snapshots
 continue to deserialize normally. Invalid optional-only fields are safely
 ignored on load and are overwritten on the next ordinary snapshot save.
 
+### 13.9 Snapshot corruption observability
+
+Recovery reports one WARNING per entry recovery attempt when a snapshot
+is structurally rejected or decoded with malformed fields. The warning
+contains fixed schema field names and, for a recovered snapshot, the
+selected public state and whether fallback was applied. It does not
+contain raw values, entry IDs, device names, or source identifiers.
+A malformed non-null shared-store payload is reported once at load.
+Reading an already loaded snapshot for diagnostics does not repeat
+entry-recovery warnings.
+
+Missing snapshots, valid optional legacy nulls/omissions, accepted numeric
+strings, ordinary expiration, live-source recovery guards, incompatible
+but well-formed heating fingerprints and stale/duplicate/future vibration
+evidence filtered by the detector are not classified as corruption.
+Malformed non-null legacy flag types are reported without changing their
+existing boolean coercion; absent optional proof remains conservative.
+
+The HA Store layer is responsible for JSON syntax corruption, storage I/O
+and version errors. It may return no data after handling a corrupt file;
+Laundry Monitor does not duplicate its error or Repairs reporting.
+The decoding report is transient, not a persisted field or public
+diagnostics schema change. Recovery decisions and save scheduling are
+unchanged for previously handled inputs.
+
 ## 14. Timing Rules
 
 ### 14.1 Monotonic evaluation

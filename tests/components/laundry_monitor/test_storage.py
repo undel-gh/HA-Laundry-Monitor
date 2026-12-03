@@ -619,3 +619,81 @@ def test_invalid_optional_heating_threshold_retains_detected_fact() -> None:
     )
     assert restored.heating_not_seen is False
     assert restored.heating_power_threshold_w is None
+
+
+@pytest.mark.parametrize(
+    ("updates", "expected_fields"),
+    [
+        ({"last_state_change": None}, ("last_state_change",)),
+        ({"cycle_started_at": None}, ("cycle_started_at",)),
+        (
+            {"last_cycle_duration": "private_duration",
+             "last_cycle_energy": True, "cycle_energy_unit": []},
+            ("cycle_energy_unit", "last_cycle_duration", "last_cycle_energy"),
+        ),
+        (
+            {"heating_detected": True, "heating_not_seen": True},
+            ("heating_not_seen",),
+        ),
+        (
+            {"heating_detector_version": float("inf"),
+             "heating_confirmation_seconds": False},
+            ("heating_confirmation_seconds", "heating_detector_version"),
+        ),
+        (
+            {"spin_evidence_timestamps": ["2026-02-30T12:00:00+00:00"]},
+            ("spin_evidence_timestamps",),
+        ),
+        ({"spin_evidence_timestamps": {"secret": "private"}},
+         ("spin_evidence_timestamps",)),
+        ({"final_spin_detected": "legacy_truthy"}, ("final_spin_detected",)),
+    ],
+)
+def test_decode_reports_invalid_fields_without_raw_values(
+    updates: dict[str, object],
+    expected_fields: tuple[str, ...],
+) -> None:
+    """Collect only fixed names, preserving the existing decoded snapshot."""
+    stored = _snapshot(LaundryCycleState.RUNNING).as_storage_dict()
+    stored.update(updates)
+    result = RuntimeSnapshot.decode_storage_dict(stored)
+    assert result.snapshot is not None
+    assert result.snapshot == RuntimeSnapshot.from_storage_dict(stored)
+    assert result.invalid_fields == expected_fields
+
+
+def test_decode_reports_mandatory_fields_without_raw_values() -> None:
+    """Structural rejection carries safe field names, not the bad payload."""
+    result = RuntimeSnapshot.decode_storage_dict({
+        "cycle_state": "private_state",
+        "last_transition_reason": {"private": "token"},
+        "laundry_present": "private_presence",
+    })
+    assert result.snapshot is None
+    assert result.invalid_fields == (
+        "cycle_state", "last_transition_reason", "laundry_present"
+    )
+
+
+def test_decode_accepts_legacy_optional_absence_and_numeric_strings() -> None:
+    """Legacy optional nulls, missing fields and numeric strings are quiet."""
+    stored = _snapshot(LaundryCycleState.RUNNING).as_storage_dict()
+    stored.pop("last_unloaded_at")
+    stored.pop("spin_evidence_timestamps")
+    stored.pop("heating_detector_version")
+    stored["heating_not_seen"] = True
+    stored["last_cycle_duration"] = "1900.0"
+    result = RuntimeSnapshot.decode_storage_dict(stored)
+    assert result.invalid_fields == ()
+    assert result.snapshot is not None
+    assert result.snapshot.last_cycle_duration == 1900.0
+    assert result.snapshot.heating_not_seen is False
+
+
+def test_decode_inactive_cycle_does_not_require_start_time() -> None:
+    """An idle snapshot with no start time is normal, not corruption."""
+    stored = _snapshot(LaundryCycleState.IDLE).as_storage_dict()
+    stored["cycle_started_at"] = None
+    result = RuntimeSnapshot.decode_storage_dict(stored)
+    assert result.snapshot is not None
+    assert result.invalid_fields == ()

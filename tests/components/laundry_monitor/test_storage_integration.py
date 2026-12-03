@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import logging
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -592,3 +593,189 @@ async def test_corrupt_optional_types_restore_cycle_without_fabricating_proof(
     await hass.async_block_till_done()
     assert runtime.last_cycle_energy is None
     assert runtime.last_cycle_energy_unit is None
+
+
+def _corruption_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Collect only this integration's snapshot warnings."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name in {
+            "custom_components.laundry_monitor.runtime",
+            "custom_components.laundry_monitor.storage",
+        }
+        and record.levelno >= logging.WARNING
+    ]
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_fields", "expected_state"),
+    [
+        ("absent", (), LaundryCycleState.IDLE),
+        ("missing_entry", (), LaundryCycleState.IDLE),
+        ("legacy", (), LaundryCycleState.RUNNING),
+        ("expired", (), LaundryCycleState.IDLE),
+        ("normal_spin_fallback", (), LaundryCycleState.RUNNING),
+        ("normal_detector_reset", (), LaundryCycleState.RUNNING),
+        ("rejected", ("cycle_state", "laundry_present"), LaundryCycleState.IDLE),
+        ("bad_entry", ("snapshot",), LaundryCycleState.IDLE),
+        ("null_entry", ("snapshot",), LaundryCycleState.IDLE),
+        ("bad_root", ("top-level payload",), LaundryCycleState.IDLE),
+        (
+            "bad_timing", ("last_state_change",), LaundryCycleState.IDLE
+        ),
+        (
+            "missing_start", ("cycle_started_at",), LaundryCycleState.IDLE
+        ),
+        (
+            "partial",
+            ("heating_power_threshold_w", "last_cycle_energy",
+             "last_unloaded_at", "spin_evidence_timestamps"),
+            LaundryCycleState.RUNNING,
+        ),
+    ],
+)
+async def test_snapshot_recovery_corruption_observability(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    expected_fields: tuple[str, ...],
+    expected_state: LaundryCycleState,
+) -> None:
+    """Real HA Store recovery warns once for corruption, not normal fallback."""
+    _set_source_states(hass, prefix="private_source", power=0.25)
+    entry = _create_entry(name="private_title", prefix="private_source")
+    now = dt_util.utcnow()
+    stored = RuntimeSnapshot(
+        cycle_state=LaundryCycleState.RUNNING,
+        last_transition_reason="stored_running",
+        last_state_change=now - timedelta(minutes=1),
+        cycle_started_at=now - timedelta(minutes=20),
+        laundry_present=True,
+        last_cycle_duration=1900.0,
+        last_cycle_energy=0.43,
+        last_cycle_energy_unit="kWh",
+    ).as_storage_dict()
+    payload: object = {entry.entry_id: stored}
+    if case == "missing_entry":
+        payload = {}
+    elif case == "legacy":
+        stored.pop("last_unloaded_at")
+        stored.pop("spin_evidence_timestamps")
+        stored.pop("heating_detector_version")
+        stored["last_cycle_duration"] = "1900.0"
+    elif case == "expired":
+        stored["last_state_change"] = (now - timedelta(days=2)).isoformat()
+    elif case == "normal_spin_fallback":
+        stored["cycle_state"] = "final_spin"
+    elif case == "normal_detector_reset":
+        # A valid but incompatible fingerprint and old/duplicate/future
+        # vibration timestamps are policy resets, not decode corruption.
+        stored.update(
+            heating_not_seen=True,
+            heating_detector_version=1,
+            heating_power_threshold_w=1000.0,
+            heating_confirmation_seconds=30,
+            heating_observation_seconds=300,
+            heating_max_source_age_seconds=30,
+            spin_evidence_timestamps=[
+                (now - timedelta(days=1)).isoformat(),
+                (now - timedelta(days=1)).isoformat(),
+                (now + timedelta(days=1)).isoformat(),
+            ],
+        )
+    elif case == "rejected":
+        stored.update(cycle_state="private_bad_state", laundry_present="private")
+    elif case == "bad_entry":
+        payload = {entry.entry_id: ["private_payload"]}
+    elif case == "null_entry":
+        payload = {entry.entry_id: None}
+    elif case == "bad_root":
+        payload = ["private_root"]
+    elif case == "bad_timing":
+        stored["last_state_change"] = "private_bad_time"
+    elif case == "missing_start":
+        stored.pop("cycle_started_at")
+    elif case == "partial":
+        stored.update(
+            heating_not_seen=True,
+            heating_power_threshold_w="private_bad_threshold",
+            last_cycle_energy="private_bad_energy",
+            last_unloaded_at="private_bad_unload",
+            spin_evidence_timestamps=[
+                (now - timedelta(seconds=10)).isoformat(),
+                "private_bad_edge",
+            ],
+        )
+    if case != "absent":
+        await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(payload)
+
+    emitted: list[str] = []
+    for event_name in (
+        EVENT_CYCLE_STARTED, EVENT_FINAL_SPIN_DETECTED, EVENT_CYCLE_FINISHED,
+        EVENT_MACHINE_UNLOADED, EVENT_STATE_CHANGED,
+    ):
+        hass.bus.async_listen(
+            event_name, lambda event: emitted.append(event.event_type)
+        )
+    caplog.clear()
+    await _async_add_and_setup_entry(hass, entry)
+    runtime = entry.runtime_data
+    assert runtime.cycle_state is expected_state
+    assert emitted == []
+    warnings = _corruption_warnings(caplog)
+    assert len(warnings) == bool(expected_fields)
+    if expected_fields:
+        message = warnings[0]
+        for field in expected_fields:
+            assert field in message
+        assert "private" not in message
+        assert entry.entry_id not in message
+        if case in {"rejected", "bad_entry", "null_entry", "bad_root"}:
+            assert "rejected" in message
+        else:
+            assert f"Recovered state: {expected_state.value}" in message
+    if case in {"bad_timing", "missing_start", "partial", "legacy", "expired"}:
+        assert runtime.last_cycle_duration == 1900.0
+    if case == "partial":
+        assert runtime.last_cycle_energy is None
+        assert runtime.last_unloaded_at is None
+        assert runtime.heating_state is HeatingState.UNKNOWN
+        assert runtime.final_spin_evidence_count == 1
+        assert runtime.last_transition_reason == REASON_STATE_RESTORED
+
+    # Inspecting the store/diagnostics must not issue recovery warnings again.
+    await runtime.state_store.async_get(entry.entry_id)
+    await runtime.state_store.async_get(entry.entry_id)
+    assert _corruption_warnings(caplog) == warnings
+
+    # Graceful reload saves the sanitized snapshot, as before. No new
+    # warning for clean recovered data or ordinary detector reset.
+    original_store = runtime.state_store
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.data.pop(DATA_STATE_STORE) is original_store
+    caplog.clear()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert _corruption_warnings(caplog) == []
+    assert emitted == []
+
+
+async def test_store_read_error_is_not_treated_as_missing_snapshot(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HA Store exceptions propagate, without a duplicate corruption warning."""
+    store = LaundryStateStore(hass)
+
+    async def failing_load(_self: Store) -> None:
+        raise OSError("private_read_error")
+
+    monkeypatch.setattr(Store, "async_load", failing_load)
+    with pytest.raises(OSError, match="private_read_error"):
+        await store.async_get_for_recovery("private_entry")
+    assert _corruption_warnings(caplog) == []

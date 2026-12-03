@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import isfinite
@@ -15,6 +17,21 @@ from .const import DOMAIN, LaundryCycleState
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.runtime"
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotReadResult:
+    """Decoded snapshot and fixed schema field names, never raw values.
+
+    A missing snapshot has neither a value nor invalid fields. A rejected
+    snapshot has invalid fields but no value. A partial recovery retains
+    a snapshot alongside its invalid fields. Not persisted.
+    """
+
+    snapshot: RuntimeSnapshot | None
+    invalid_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,51 +119,90 @@ class RuntimeSnapshot:
         policy to IDLE. Invalid optional unload/statistic fields degrade
         individually; valid laundry history is not discarded with them.
         """
+        return cls.decode_storage_dict(data).snapshot
+
+    @classmethod
+    def decode_storage_dict(
+        cls,
+        data: dict[str, Any],
+    ) -> SnapshotReadResult:
+        """Decode once and retain safe field-level corruption evidence."""
+        invalid: set[str] = set()
+
+        def optional(
+            key: str,
+            decoder: Callable[[Any], Any],
+            *,
+            required: bool = False,
+        ) -> Any:
+            raw = data.get(key)
+            try:
+                value = decoder(raw)
+            except (TypeError, ValueError, OverflowError):
+                invalid.add(key)
+                raise
+            if value is None and (raw is not None or required):
+                invalid.add(key)
+            return value
+
+        def flag(key: str) -> bool:
+            raw = data.get(key, False)
+            if raw is not None and not isinstance(raw, bool):
+                invalid.add(key)
+            # Preserve the existing legacy flag-coercion behavior.
+            return bool(raw)
+
         try:
             cycle_state = LaundryCycleState(data["cycle_state"])
-            last_state_change = _optional_aware_datetime(
-                data.get("last_state_change")
-            )
-            cycle_started_at = _optional_aware_datetime(
-                data.get("cycle_started_at")
-            )
-            reason = data["last_transition_reason"]
-            laundry_present = data["laundry_present"]
-            # Unlike optional history, structural identity must not be
-            # guessed from truthiness or string coercion after corruption.
-            if not isinstance(reason, str) or not reason:
-                return None
-            if not isinstance(laundry_present, bool):
-                return None
-            last_unloaded_at = _optional_aware_datetime(
-                data.get("last_unloaded_at")
-            )
-            cycle_energy_start = _safe_optional_finite_float(
-                data.get("cycle_energy_start")
-            )
-            cycle_energy_unit = _optional_string(
-                data.get("cycle_energy_unit")
-            )
-            last_cycle_duration = _safe_optional_finite_float(
-                data.get("last_cycle_duration")
-            )
-            last_cycle_energy = _safe_optional_finite_float(
-                data.get("last_cycle_energy")
-            )
-            last_cycle_energy_unit = _optional_string(
-                data.get("last_cycle_energy_unit")
-            )
-            final_spin_detected = bool(
-                data.get("final_spin_detected", False)
-            )
-            heating_detected = bool(data.get("heating_detected", False))
-            heating_detected_at = _optional_aware_datetime(
-                data.get("heating_detected_at")
-            )
-            heating_not_seen = bool(data.get("heating_not_seen", False))
-
         except (KeyError, TypeError, ValueError):
-            return None
+            invalid.add("cycle_state")
+            cycle_state = None
+        reason = data.get("last_transition_reason")
+        laundry_present = data.get("laundry_present")
+        if not isinstance(reason, str) or not reason:
+            invalid.add("last_transition_reason")
+        if not isinstance(laundry_present, bool):
+            invalid.add("laundry_present")
+        if invalid:
+            return SnapshotReadResult(None, tuple(sorted(invalid)))
+
+        try:
+            last_state_change = optional(
+                "last_state_change", _optional_aware_datetime, required=True
+            )
+            cycle_started_at = optional(
+                "cycle_started_at",
+                _optional_aware_datetime,
+                required=cycle_state in {
+                    LaundryCycleState.RUNNING, LaundryCycleState.FINAL_SPIN
+                },
+            )
+            last_unloaded_at = optional(
+                "last_unloaded_at", _optional_aware_datetime
+            )
+            cycle_energy_start = optional(
+                "cycle_energy_start", _safe_optional_finite_float
+            )
+            cycle_energy_unit = optional("cycle_energy_unit", _optional_string)
+            last_cycle_duration = optional(
+                "last_cycle_duration", _safe_optional_finite_float
+            )
+            last_cycle_energy = optional(
+                "last_cycle_energy", _safe_optional_finite_float
+            )
+            last_cycle_energy_unit = optional(
+                "last_cycle_energy_unit", _optional_string
+            )
+            final_spin_detected = flag("final_spin_detected")
+            heating_detected = flag("heating_detected")
+            heating_detected_at = optional(
+                "heating_detected_at", _optional_aware_datetime
+            )
+            heating_not_seen = flag("heating_not_seen")
+        except (TypeError, ValueError):
+            # Preserve the existing whole-snapshot rejection when the HA
+            # timestamp parser raises rather than returning None.
+            return SnapshotReadResult(None, tuple(sorted(invalid)))
         # A unit with no valid numeric energy value would be orphaned.
         # Keep valid amounts even if their unit is absent or corrupt, as
         # with legacy unitless snapshots. Runtime needs matching known
@@ -159,28 +215,35 @@ class RuntimeSnapshot:
         # core snapshot. Corrupt optional proof must never discard an
         # otherwise valid active cycle, laundry tracking state, or
         # statistics.
-        heating_detector_version = _safe_optional_positive_int(
-            data.get("heating_detector_version")
+        heating_detector_version = optional(
+            "heating_detector_version", _safe_optional_positive_int
         )
-        heating_power_threshold_w = _safe_optional_finite_float(
-            data.get("heating_power_threshold_w")
+        heating_power_threshold_w = optional(
+            "heating_power_threshold_w", _safe_optional_finite_float
         )
-        heating_confirmation_seconds = _safe_optional_positive_int(
-            data.get("heating_confirmation_seconds")
+        heating_confirmation_seconds = optional(
+            "heating_confirmation_seconds", _safe_optional_positive_int
         )
-        heating_observation_seconds = _safe_optional_positive_int(
-            data.get("heating_observation_seconds")
+        heating_observation_seconds = optional(
+            "heating_observation_seconds", _safe_optional_positive_int
         )
-        heating_max_source_age_seconds = _safe_optional_positive_int(
-            data.get("heating_max_source_age_seconds")
+        heating_max_source_age_seconds = optional(
+            "heating_max_source_age_seconds", _safe_optional_positive_int
         )
+        raw_evidence = data.get("spin_evidence_timestamps")
         spin_evidence_timestamps = _aware_datetime_tuple_discard_invalid(
-            data.get("spin_evidence_timestamps")
+            raw_evidence
         )
+        if raw_evidence is not None and (
+            not isinstance(raw_evidence, list)
+            or len(spin_evidence_timestamps) != len(raw_evidence)
+        ):
+            invalid.add("spin_evidence_timestamps")
         if heating_detected and heating_not_seen:
             # DETECTED is the stricter latched fact; a contradictory
             # NOT_SEEN bit is treated as corrupt optional context rather
             # than invalidating the entire snapshot.
+            invalid.add("heating_not_seen")
             heating_not_seen = False
         if heating_not_seen and any(
             value is None
@@ -196,7 +259,7 @@ class RuntimeSnapshot:
             # but never grant persisted NOT_SEEN privileges without the
             # complete detector fingerprint.
             heating_not_seen = False
-        return cls(
+        snapshot = cls(
             cycle_state=cycle_state,
             last_transition_reason=reason,
             last_state_change=last_state_change,
@@ -219,6 +282,7 @@ class RuntimeSnapshot:
             heating_max_source_age_seconds=heating_max_source_age_seconds,
             spin_evidence_timestamps=spin_evidence_timestamps,
         )
+        return SnapshotReadResult(snapshot, tuple(sorted(invalid)))
 
 
 def _optional_finite_float(value: Any) -> float | None:
@@ -256,7 +320,7 @@ def _safe_optional_positive_int(value: Any) -> int | None:
     """Return a positive integer, degrading corrupt optional data to None."""
     try:
         return _optional_positive_int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -286,7 +350,12 @@ def _aware_datetime_tuple_discard_invalid(value: Any) -> tuple[datetime, ...]:
         return ()
     timestamps: list[datetime] = []
     for item in value:
-        timestamp = _optional_aware_datetime(item)
+        try:
+            timestamp = _optional_aware_datetime(item)
+        except (TypeError, ValueError):
+            # HA can raise for a well-formed but impossible calendar date.
+            # Discard that optional edge just like other unusable evidence.
+            continue
         if timestamp is not None:
             timestamps.append(timestamp)
     return tuple(timestamps)
@@ -310,18 +379,33 @@ class LaundryStateStore:
             return
 
         stored = await self._store.async_load()
+        # Store handles unreadable JSON and I/O errors itself. Only report
+        # a non-null, successfully loaded but malformed application payload.
+        if not self._loaded and stored is not None and not isinstance(
+            stored, dict
+        ):
+            _LOGGER.warning(
+                "Runtime snapshot store rejected: invalid top-level payload; "
+                "no stored cycles restored"
+            )
         self._data = stored if isinstance(stored, dict) else {}
         self._loaded = True
 
     async def async_get(self, entry_id: str) -> RuntimeSnapshot | None:
-        """Return a validated snapshot."""
+        """Return a validated snapshot without per-entry recovery logging."""
+        return (await self.async_get_for_recovery(entry_id)).snapshot
+
+    async def async_get_for_recovery(
+        self, entry_id: str
+    ) -> SnapshotReadResult:
+        """Return a decoded snapshot and corruption evidence for recovery."""
         await self.async_load()
-        raw = self._data.get(entry_id)
-        return (
-            RuntimeSnapshot.from_storage_dict(raw)
-            if isinstance(raw, dict)
-            else None
-        )
+        if entry_id not in self._data:
+            return SnapshotReadResult(None)
+        raw = self._data[entry_id]
+        if not isinstance(raw, dict):
+            return SnapshotReadResult(None, ("snapshot",))
+        return RuntimeSnapshot.decode_storage_dict(raw)
 
     async def async_save(
         self,
