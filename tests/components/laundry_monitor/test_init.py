@@ -1,6 +1,8 @@
 """Test Laundry Monitor setup and unloading."""
 
-from homeassistant.config_entries import ConfigEntryState
+from typing import get_type_hints
+
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from ._ha_compat import MockConfigEntry
@@ -35,6 +37,35 @@ def test_integration_modules_can_be_imported() -> None:
     assert LaundryMonitorSensor is not None
     assert LaundryMonitorBinarySensor is not None
     assert LaundryMonitorMarkUnloadedButton is not None
+
+
+def test_config_entry_alias_is_shared() -> None:
+    """All typed entry points use the canonical runtime-data alias."""
+    from custom_components import laundry_monitor
+    from custom_components.laundry_monitor import (
+        binary_sensor,
+        button,
+        diagnostics,
+        sensor,
+    )
+    from custom_components.laundry_monitor.runtime import LaundryMonitorRuntime
+
+    alias = laundry_monitor.LaundryMonitorConfigEntry
+    assert alias.__value__ == ConfigEntry[LaundryMonitorRuntime]
+    for module in (binary_sensor, button, diagnostics, sensor):
+        assert module.LaundryMonitorConfigEntry is alias
+
+    for handler in (
+        laundry_monitor.async_setup_entry,
+        laundry_monitor.async_unload_entry,
+        laundry_monitor.async_remove_entry,
+        binary_sensor.async_setup_entry,
+        button.async_setup_entry,
+        sensor.async_setup_entry,
+        diagnostics.async_get_config_entry_diagnostics,
+        diagnostics.async_get_device_diagnostics,
+    ):
+        assert get_type_hints(handler)["entry"] is alias
 
 
 async def test_setup_and_unload_entry(
