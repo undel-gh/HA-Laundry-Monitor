@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from copy import deepcopy
+
 import pytest
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
@@ -21,12 +24,19 @@ from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
     CONF_ENERGY_SENSOR,
+    CONF_LEAK_SENSOR,
+    CONF_PLUG_SWITCH,
     CONF_POWER_SENSOR,
     CONF_START_THRESHOLD,
     CONF_TRACK_LAUNDRY,
     CONF_VIBRATION_SENSOR,
     DOMAIN,
     LaundryCycleState,
+)
+from custom_components.laundry_monitor.diagnostic_privacy import (
+    REDACTED,
+    SourceAliases,
+    safe_snapshot,
 )
 from custom_components.laundry_monitor.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -43,6 +53,9 @@ async def _async_setup_entry(
     current_state: str = "0.25",
     current_unit: str | None = "A",
     include_energy: bool = False,
+    extra_data: dict | None = None,
+    extra_options: dict | None = None,
+    title: str = "Washing Machine",
 ) -> MockConfigEntry:
     """Set up a configured Laundry Monitor entry with selected source units."""
     power_attrs = {"device_class": "power", "state_class": "measurement"}
@@ -85,14 +98,17 @@ async def _async_setup_entry(
         )
         data[CONF_ENERGY_SENSOR] = "sensor.washing_machine_energy"
 
+    data[CONF_NAME] = title
+    data.update(extra_data or {})
     entry = MockConfigEntry(
         domain=DOMAIN,
-        title="Washing Machine",
+        title=title,
         data=data,
         options={
             CONF_ACTIVITY_THRESHOLD: 4.5,
             CONF_CURRENT_ACTIVITY_THRESHOLD: 0.2,
             CONF_START_THRESHOLD: 12.5,
+            **(extra_options or {}),
         },
     )
     entry.add_to_hass(hass)
@@ -115,7 +131,7 @@ async def test_config_entry_diagnostics(
     entry = await _async_setup_entry(hass)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
 
-    assert diagnostics["config_entry"]["title"] == "Washing Machine"
+    assert diagnostics["config_entry"]["title"] == REDACTED
     assert diagnostics["required_sources_unavailable"] == []
 
     power = diagnostics["sources"][CONF_POWER_SENSOR]
@@ -213,7 +229,7 @@ async def test_device_diagnostics(
         device,
     )
 
-    assert diagnostics["device"]["name"] == "Washing Machine"
+    assert diagnostics["device"]["name"] == REDACTED
     assert diagnostics["runtime"]["cycle_state"] == "running"
 
 
@@ -291,7 +307,7 @@ async def test_required_power_diagnostics_match_runtime_and_repairs_at_setup(
 
     assert source["available"] is False
     assert source["entity_available"] is True
-    assert source["state"] == raw
+    assert source["state"] == (REDACTED if raw == "invalid" else raw)
     assert source["attributes"][ATTR_UNIT_OF_MEASUREMENT] == unit
     assert source["last_changed"] is not None
     assert source["last_updated"] is not None
@@ -470,3 +486,165 @@ async def test_unknown_entity_state_stays_unavailable(
     assert source["available"] is False
     assert source["state"] == "unknown"
     assert diagnostics["required_sources_unavailable"] == [CONF_POWER_SENSOR]
+
+
+async def test_privacy_on_both_exports_without_mutation(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+) -> None:
+    """Both exporters hide private data and preserve local source identity."""
+    entry = await _async_setup_entry(
+        hass,
+        title="private_household_title",
+        include_energy=True,
+        extra_data={
+            CONF_LEAK_SENSOR: "binary_sensor.private_missing",
+            CONF_PLUG_SWITCH: "switch.private_plug",
+            "future_private_config": {"token": "private_nested_config"},
+        },
+        extra_options={
+            CONF_POWER_SENSOR: "sensor.washing_machine_power",
+            CONF_DOOR_SENSOR: "binary_sensor.washing_machine_door",
+            "future_private_option": ["private_nested_option"],
+        },
+    )
+    hass.states.async_set(
+        "switch.private_plug", "private_state",
+        {
+            "device_class": {"nested": "private_class"},
+            "state_class": "private_state_class",
+            "unit_of_measurement": "private_unit",
+            "friendly_name": "private_friendly_name",
+        },
+    )
+    hass.states.async_set(
+        "sensor.washing_machine_energy", "12",
+        {ATTR_UNIT_OF_MEASUREMENT: "private_energy_unit"},
+    )
+    await hass.async_block_till_done()
+    runtime = entry.runtime_data
+    runtime.last_transition_reason = "private_reason"
+    runtime.last_rejected_transition = "running->armed:private_rejection"
+    runtime.cycle_energy_unit = "private_cycle_unit"
+    runtime.last_cycle_energy_unit = "private_last_unit"
+
+    registry = dr.async_get(hass)
+    if hasattr(registry, "async_get_device_by_identifier"):
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, entry.entry_id), entry.entry_id
+        )
+    else:
+        device = registry.async_get_device(
+            identifiers={(DOMAIN, entry.entry_id)}
+        )
+    assert device is not None
+    device = registry.async_update_device(
+        device.id, name_by_user="private_device_override"
+    )
+    original_data = deepcopy(dict(entry.data))
+    original_options = deepcopy(dict(entry.options))
+    original_snapshot = await runtime.state_store.async_get(entry.entry_id)
+    for result in (
+        await async_get_config_entry_diagnostics(hass, entry),
+        await async_get_device_diagnostics(hass, entry, device),
+    ):
+        serialized = json.dumps(result)
+        for secret in (
+            "private_", "sensor.washing_machine_power",
+            "sensor.washing_machine_current",
+            "binary_sensor.washing_machine_door",
+            "binary_sensor.washing_machine_vibration",
+            "sensor.washing_machine_energy", entry.entry_id, device.id,
+        ):
+            assert secret not in serialized
+        config = result["config_entry"]
+        assert config["title"] == config["data"][CONF_NAME] == REDACTED
+        assert config["options"][CONF_ACTIVITY_THRESHOLD] == 4.5
+        assert config["data"][CONF_TRACK_LAUNDRY] is True
+        assert "future_private_config" not in config["data"]
+        assert "future_private_option" not in config["options"]
+        sources = result["sources"]
+        aliases = [source["entity_id"] for source in sources.values()]
+        assert len(aliases) == len(set(aliases))
+        for key, source in sources.items():
+            assert source["entity_id"] == config["data"][key]
+        for key in (CONF_POWER_SENSOR, CONF_DOOR_SENSOR):
+            assert sources[key]["entity_id"] == config["options"][key]
+        assert sources[CONF_POWER_SENSOR]["entity_id"].startswith("sensor.")
+        assert sources[CONF_LEAK_SENSOR]["configured"] is True
+        assert sources[CONF_LEAK_SENSOR]["available"] is False
+        assert sources[CONF_LEAK_SENSOR]["state"] is None
+        assert sources[CONF_PLUG_SWITCH]["state"] == REDACTED
+        assert sources[CONF_PLUG_SWITCH]["attributes"] == {
+            "device_class": REDACTED,
+            "state_class": REDACTED,
+            "unit_of_measurement": REDACTED,
+        }
+        assert result["runtime"]["last_transition_reason"] == REDACTED
+        assert result["runtime"]["last_rejected_transition"] == (
+            f"running->armed:{REDACTED}"
+        )
+        assert result["runtime"]["energy_unit"] == REDACTED
+        assert result["runtime"]["statistics"]["cycle_energy_unit"] == REDACTED
+        if "device" in result:
+            assert result["device"]["name_by_user"] == REDACTED
+            assert result["device"]["manufacturer"] == "Laundry Monitor"
+    assert dict(entry.data) == original_data
+    assert dict(entry.options) == original_options
+    assert runtime.last_transition_reason == "private_reason"
+    assert runtime.energy_unit == "private_energy_unit"
+    assert await runtime.state_store.async_get(entry.entry_id) == original_snapshot
+
+
+def test_source_alias_collisions_and_invalid_config_values() -> None:
+    """Equal IDs share aliases; alias-like real IDs are never emitted."""
+    data = {
+        CONF_POWER_SENSOR: "sensor.source_1",
+        CONF_CURRENT_SENSOR: "sensor.source_1",
+        CONF_DOOR_SENSOR: "binary_sensor.private_door",
+        CONF_VIBRATION_SENSOR: None,
+        CONF_TRACK_LAUNDRY: {"token": "private"},
+    }
+    options = {
+        CONF_POWER_SENSOR: "sensor.private_other",
+        CONF_CURRENT_SENSOR: "sensor.source_1",
+        CONF_START_THRESHOLD: ["private"],
+    }
+    aliases = SourceAliases(data, options)
+    public = aliases.project(data)
+    other = aliases.project(options)
+    assert public[CONF_POWER_SENSOR] == public[CONF_CURRENT_SENSOR]
+    assert public[CONF_POWER_SENSOR] == other[CONF_CURRENT_SENSOR]
+    assert public[CONF_POWER_SENSOR] != "sensor.source_1"
+    assert other[CONF_POWER_SENSOR] != public[CONF_POWER_SENSOR]
+    assert public[CONF_VIBRATION_SENSOR] is None
+    assert public[CONF_TRACK_LAUNDRY] == REDACTED
+    assert other[CONF_START_THRESHOLD] == REDACTED
+    assert aliases.get("sensor.unregistered") == REDACTED
+
+
+def test_snapshot_projection_hides_unknown_fields_and_free_text() -> None:
+    """Only explicit storage fields and safe typed values leave the export."""
+    raw = {
+        "cycle_state": "running",
+        "last_transition_reason": "private_reason",
+        "cycle_energy_unit": "private_energy",
+        "last_cycle_energy_unit": "kWh",
+        "last_cycle_energy": 0.0,
+        "last_cycle_duration": {"private_nested": "private_value"},
+        "last_state_change": "2026-01-01T10:00:00+00:00",
+        "spin_evidence_timestamps": ["2026-01-01T10:00:00+00:00"],
+        "future_field": {"private_id": "private_token"},
+    }
+    original = deepcopy(raw)
+    public = safe_snapshot(raw)
+    assert "private_" not in json.dumps(public)
+    assert "future_field" not in public
+    assert public["last_transition_reason"] == REDACTED
+    assert public["cycle_energy_unit"] == REDACTED
+    assert public["last_cycle_duration"] == REDACTED
+    assert public["last_cycle_energy_unit"] == "kWh"
+    assert public["last_cycle_energy"] == 0.0
+    assert public["last_state_change"] == raw["last_state_change"]
+    assert public["spin_evidence_timestamps"] == raw["spin_evidence_timestamps"]
+    assert raw == original

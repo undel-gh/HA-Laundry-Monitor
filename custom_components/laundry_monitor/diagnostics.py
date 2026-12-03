@@ -22,6 +22,17 @@ from .const import (
     CONF_POWER_SENSOR,
     CONF_VIBRATION_SENSOR,
 )
+from .diagnostic_privacy import (
+    SourceAliases,
+    private_label,
+    safe_device_metadata,
+    safe_reason,
+    safe_rejected_transition,
+    safe_snapshot,
+    safe_source_attributes,
+    safe_source_state,
+    safe_unit,
+)
 from .runtime import LaundryMonitorRuntime
 from .source_units import normalized_current, normalized_power, state_as_float
 
@@ -37,13 +48,6 @@ _SOURCE_DEFINITIONS: tuple[tuple[str, bool, bool], ...] = (
     (CONF_PLUG_SWITCH, False, False),
 )
 
-_STATE_ATTRIBUTE_KEYS = (
-    "device_class",
-    "state_class",
-    "unit_of_measurement",
-)
-
-
 def _serialize_datetime(value: datetime | None) -> str | None:
     """Serialize an optional datetime."""
     return value.isoformat() if value is not None else None
@@ -54,6 +58,7 @@ def _source_diagnostics(
     entity_id: str | None,
     *,
     source_key: str,
+    public_entity_id: str | None,
     required: bool,
     numeric: bool,
 ) -> dict[str, Any]:
@@ -71,13 +76,15 @@ def _source_diagnostics(
             "attributes": {},
         }
 
-    state: State | None = hass.states.get(entity_id)
+    state: State | None = (
+        hass.states.get(entity_id) if isinstance(entity_id, str) else None
+    )
 
     if state is None:
         return {
             "configured": True,
             "required": required,
-            "entity_id": entity_id,
+            "entity_id": public_entity_id,
             "available": False,
             "entity_available": False,
             "state": None,
@@ -105,17 +112,13 @@ def _source_diagnostics(
     return {
         "configured": True,
         "required": required,
-        "entity_id": entity_id,
+        "entity_id": public_entity_id,
         "available": usable,
         "entity_available": entity_available,
-        "state": state.state,
+        "state": safe_source_state(state.state, numeric=numeric),
         "last_changed": state.last_changed.isoformat(),
         "last_updated": state.last_updated.isoformat(),
-        "attributes": {
-            key: state.attributes[key]
-            for key in _STATE_ATTRIBUTE_KEYS
-            if key in state.attributes
-        },
+        "attributes": safe_source_attributes(state.attributes),
     }
 
 
@@ -125,12 +128,14 @@ async def _async_build_diagnostics(
 ) -> dict[str, Any]:
     """Build diagnostics shared by config-entry and device exports."""
     runtime = entry.runtime_data
+    aliases = SourceAliases(entry.data, entry.options)
 
     sources = {
         source_key: _source_diagnostics(
             hass,
             entry.data.get(source_key),
             source_key=source_key,
+            public_entity_id=aliases.get(entry.data.get(source_key)),
             required=required,
             numeric=numeric,
         )
@@ -143,9 +148,9 @@ async def _async_build_diagnostics(
         "config_entry": {
             "version": entry.version,
             "minor_version": entry.minor_version,
-            "title": entry.title,
-            "data": dict(entry.data),
-            "options": dict(entry.options),
+            "title": private_label(entry.title),
+            "data": aliases.project(entry.data),
+            "options": aliases.project(entry.options),
         },
         "sources": sources,
         "required_sources_unavailable": [
@@ -156,7 +161,7 @@ async def _async_build_diagnostics(
         "runtime": {
             "cycle_state": runtime.cycle_state.value,
             "state_machine_state": runtime.state_machine.state.value,
-            "last_transition_reason": runtime.last_transition_reason,
+            "last_transition_reason": safe_reason(runtime.last_transition_reason),
             "last_state_change": _serialize_datetime(
                 runtime.last_state_change
             ),
@@ -174,11 +179,11 @@ async def _async_build_diagnostics(
             "vibration_active": runtime.vibration_active,
             "leak_detected": runtime.leak_detected,
             "energy": runtime.energy,
-            "energy_unit": runtime.energy_unit,
+            "energy_unit": safe_unit(runtime.energy_unit),
             "rejected_transition_count": (
                 runtime.rejected_transition_count
             ),
-            "last_rejected_transition": (
+            "last_rejected_transition": safe_rejected_transition(
                 runtime.last_rejected_transition
             ),
             "statistics": {
@@ -187,9 +192,9 @@ async def _async_build_diagnostics(
                 ),
                 "last_cycle_duration": runtime.last_cycle_duration,
                 "cycle_energy_start": runtime.cycle_energy_start,
-                "cycle_energy_unit": runtime.cycle_energy_unit,
+                "cycle_energy_unit": safe_unit(runtime.cycle_energy_unit),
                 "last_cycle_energy": runtime.last_cycle_energy,
-                "last_cycle_energy_unit": (
+                "last_cycle_energy_unit": safe_unit(
                     runtime.last_cycle_energy_unit
                 ),
                 "final_spin_detected": runtime.final_spin_detected,
@@ -382,7 +387,7 @@ async def _async_build_diagnostics(
             },
         },
         "storage_snapshot": (
-            snapshot.as_storage_dict()
+            safe_snapshot(snapshot.as_storage_dict())
             if snapshot is not None
             else None
         ),
@@ -404,10 +409,10 @@ async def async_get_device_diagnostics(
 ) -> dict[str, Any]:
     """Return diagnostics for a Laundry Monitor device."""
     diagnostics = await _async_build_diagnostics(hass, entry)
-    diagnostics["device"] = {
-        "name": device.name,
-        "name_by_user": device.name_by_user,
-        "manufacturer": device.manufacturer,
-        "model": device.model,
-    }
+    diagnostics["device"] = safe_device_metadata(
+        name=device.name,
+        name_by_user=device.name_by_user,
+        manufacturer=device.manufacturer,
+        model=device.model,
+    )
     return diagnostics
