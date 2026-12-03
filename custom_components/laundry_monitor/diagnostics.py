@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
@@ -13,6 +12,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import device_registry as dr
 
+from . import LaundryMonitorConfigEntry
 from .const import (
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
@@ -33,10 +33,7 @@ from .diagnostic_privacy import (
     safe_source_state,
     safe_unit,
 )
-from .runtime import LaundryMonitorRuntime
 from .source_units import normalized_current, normalized_power, state_as_float
-
-type LaundryMonitorConfigEntry = ConfigEntry[LaundryMonitorRuntime]
 
 _SOURCE_DEFINITIONS: tuple[tuple[str, bool, bool], ...] = (
     (CONF_POWER_SENSOR, True, True),
