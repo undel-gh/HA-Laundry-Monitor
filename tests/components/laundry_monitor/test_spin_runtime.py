@@ -35,7 +35,10 @@ from custom_components.laundry_monitor.const import (
 )
 
 from custom_components.laundry_monitor.heating import HeatingState
-from custom_components.laundry_monitor.storage import RuntimeSnapshot
+from custom_components.laundry_monitor.storage import (
+    RuntimeSnapshot,
+    SnapshotReadResult,
+)
 
 
 async def _setup_entry(
@@ -665,9 +668,14 @@ async def test_snapshot_recovery_discards_electrical_and_confirmation_path(
         cycle_started_at=now - timedelta(minutes=10),
         laundry_present=True,
     )
-    runtime.state_store.async_get = AsyncMock(return_value=snapshot)
+    runtime.state_store.async_get_for_recovery = AsyncMock(
+        return_value=SnapshotReadResult(snapshot)
+    )
 
     await runtime._async_restore_snapshot()
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
+        entry.entry_id
+    )
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.spin_electrical_candidate is False
@@ -708,9 +716,14 @@ async def test_snapshot_recovery_requires_new_heated_candidate_correlation(
         heating_detected_at=now - timedelta(minutes=15),
         spin_evidence_timestamps=evidence,
     )
-    runtime.state_store.async_get = AsyncMock(return_value=snapshot)
+    runtime.state_store.async_get_for_recovery = AsyncMock(
+        return_value=SnapshotReadResult(snapshot)
+    )
 
     await runtime._async_restore_snapshot()
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
+        entry.entry_id
+    )
 
     assert runtime.heating_state is HeatingState.DETECTED
     assert runtime.final_spin_evidence_count == 3
@@ -744,9 +757,14 @@ async def test_snapshot_recovery_restores_latched_heating_fact(
         heating_detected=True,
         heating_detected_at=detected_at,
     )
-    runtime.state_store.async_get = AsyncMock(return_value=snapshot)
+    runtime.state_store.async_get_for_recovery = AsyncMock(
+        return_value=SnapshotReadResult(snapshot)
+    )
 
     await runtime._async_restore_snapshot()
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
+        entry.entry_id
+    )
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.heating_state is HeatingState.DETECTED
@@ -792,9 +810,14 @@ async def test_snapshot_recovery_restores_matching_not_seen_and_vibration_window
         ),
         spin_evidence_timestamps=evidence,
     )
-    runtime.state_store.async_get = AsyncMock(return_value=snapshot)
+    runtime.state_store.async_get_for_recovery = AsyncMock(
+        return_value=SnapshotReadResult(snapshot)
+    )
 
     await runtime._async_restore_snapshot()
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
+        entry.entry_id
+    )
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.heating_state is HeatingState.NOT_SEEN
@@ -842,9 +865,14 @@ async def test_snapshot_recovery_discards_not_seen_when_parameters_changed(
             now - timedelta(seconds=60),
         ),
     )
-    runtime.state_store.async_get = AsyncMock(return_value=snapshot)
+    runtime.state_store.async_get_for_recovery = AsyncMock(
+        return_value=SnapshotReadResult(snapshot)
+    )
 
     await runtime._async_restore_snapshot()
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
+        entry.entry_id
+    )
 
     assert runtime.heating_state is HeatingState.UNKNOWN
     assert runtime.final_spin_evidence_count == 1

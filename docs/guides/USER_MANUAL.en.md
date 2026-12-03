@@ -643,6 +643,8 @@ A safe fallback does not announce that a wash has started or finished.
 The storage format has not changed; normal saved snapshots still recover
 as before.
 
+If a saved snapshot is rejected or contains malformed fields, Laundry Monitor logs one warning during recovery with the affected field names and, where recovery is possible, the resulting state. The warning does not include raw stored values or household identifiers. Normal first setup, expiration and ordinary detector-context resets are not corruption warnings. Home Assistant itself handles unreadable storage files and storage I/O errors. Review the system logs and restore a known-good backup if stored history was lost; do not edit storage while Home Assistant is running.
+
 Transient rolling electrical evidence and diagnostic confirmation-path information may be rebuilt or cleared after restart.
 
 ---

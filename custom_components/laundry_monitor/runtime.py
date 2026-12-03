@@ -710,13 +710,23 @@ class LaundryMonitorRuntime:
 
     async def _async_restore_snapshot(self) -> None:
         """Restore a snapshot using the configured recovery policy."""
-        snapshot = await self.state_store.async_get(self.entry.entry_id)
+        result = await self.state_store.async_get_for_recovery(
+            self.entry.entry_id
+        )
+        snapshot = result.snapshot
         if snapshot is None:
-            _LOGGER.debug(
-                "No runtime snapshot found for entry %s (%s)",
-                self.entry.entry_id,
-                self.name,
-            )
+            if result.invalid_fields:
+                _LOGGER.warning(
+                    "Runtime snapshot rejected; invalid fields: %s. "
+                    "Stored state was not restored",
+                    ", ".join(result.invalid_fields),
+                )
+            else:
+                _LOGGER.debug(
+                    "No runtime snapshot found for entry %s (%s)",
+                    self.entry.entry_id,
+                    self.name,
+                )
             return
 
         now = dt_util.utcnow()
@@ -841,6 +851,15 @@ class LaundryMonitorRuntime:
         self.final_spin_hybrid_variant = None
         self.spin_gate_reason = None
         self._reset_finish_detection()
+
+        if result.invalid_fields:
+            _LOGGER.warning(
+                "Runtime snapshot recovered with invalid fields: %s. "
+                "Recovered state: %s; fallback: %s",
+                ", ".join(result.invalid_fields),
+                recovered_state.value,
+                recovery_fallback,
+            )
 
         if recovery_fallback:
             _LOGGER.debug(
