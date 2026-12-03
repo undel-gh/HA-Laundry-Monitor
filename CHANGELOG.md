@@ -14,6 +14,53 @@ retrospectively reconstructed here.
 
 No additional changes recorded.
 
+## [0.1.10] - 2026-12-03
+
+Stable maintenance release planned for the changes since published 0.1.9:
+diagnostics privacy, snapshot corruption observability and internal typing.
+
+### Changed
+- Both diagnostic exports redact names, use report-local source aliases
+  consistently across configuration and source sections, and explicitly
+  project known fields from configuration, source attributes and storage
+  snapshots. Unknown fields and unrecognized free-text values are omitted
+  or redacted; useful technical readings and timestamps are retained (#37, #46).
+- Report one aggregated WARNING per entry recovery attempt for a rejected
+  or malformed snapshot, including fixed affected field names and the
+  recovered state/fallback where applicable. Normal absence, expiration,
+  valid legacy optional data and ordinary detector-context resets remain
+  quiet or DEBUG. A malformed non-null shared-store payload is reported
+  at load. Existing HA Store errors are not duplicated (#38, #47).
+- Reuse one canonical `LaundryMonitorConfigEntry` alias for lifecycle,
+  platform and diagnostic entry points (#43, #48).
+
+### Fixed
+- Discard an overflowing optional positive heating fingerprint integer
+  or an impossible calendar date in optional spin evidence locally
+  instead of letting conversion/parser exceptions escape recovery (#47).
+- Preserve safe structural rejection of non-dictionary decoder input
+  and propagated conversion overflow (#47).
+
+### Compatibility and upgrade
+- Minimum Core remains 2026.6.0; CI targets 2026.6.0, 2026.10.4 and
+  2026.11.1. Storage version remains 1. No config migration, entity/event
+  renaming, new required sensors, Recorder change or detector recalibration
+  is introduced.
+- Diagnostic consumers must not depend on original source IDs, names,
+  arbitrary text or unrecognized config/snapshot fields. Home Assistant's
+  enclosing metadata, Repairs and download filename are outside the
+  integration's redaction; timestamps/readings may reveal household activity.
+  Inspect the complete file before sharing.
+- Regression suite grows from 452 to 488 tests per Core target.
+  Field acceptance for this candidate must be verified separately;
+  earlier 0.1.9 observations are not new 0.1.10 tests.
+- Known premature FINAL_SPIN classification (#45) remains open; no
+  detection-policy change. Back up HA and use published 0.1.9 with a
+  known-good backup for rollback if needed.
+
+See [0.1.10 release notes](docs/releases/0.1.10.md) and
+[Russian notes](docs/releases/0.1.10.ru.md).
+
 ## [0.1.9] - 2026-12-02
 
 Stable maintenance release covering changes since the published 0.1.8 tag.
