@@ -18,18 +18,27 @@ python scripts/check_doc_links.py
 The audit used Ruff 0.17.6 and reported 71 findings beyond the existing gate. Do not equate that reported selection with the actual default selection of the pinned version. Reproduce the pinned inventory separately for production, tests and scripts:
 
 ```sh
+ruff_inventory() {
+    local status=0
+    ruff check "$@" || status=$?
+    case "$status" in
+        0|1) return 0 ;;
+        *) return "$status" ;;
+    esac
+}
+
 ruff --version
 for scope in custom_components tests scripts; do
-    ruff check --isolated --target-version py314 --exit-zero --statistics "$scope"
+    ruff_inventory --isolated --target-version py314 --statistics "$scope" || exit $?
     for rules in E,W,F I UP SIM TRY; do
-        ruff check --select "$rules" --exit-zero --statistics "$scope"
+        ruff_inventory --select "$rules" --statistics "$scope" || exit $?
     done
-    ruff check --select I,UP,SIM,TRY --exit-zero --output-format concise "$scope"
+    ruff_inventory --select I,UP,SIM,TRY --output-format concise "$scope" || exit $?
 done
 ruff format --check custom_components tests scripts
 ```
 
-The lint inventory allows findings but not tool/configuration errors. Formatter exit status 1 reports an unformatted baseline; other nonzero statuses fail the CI step. These commands do not fix files. Review each proposed rule and change before expanding the required selection. Prefer isolated mechanical import/format commits and review semantic modernization separately; do not use blanket unsafe fixes. Add a required read-only format gate only after the full scoped tree is clean. Preserve fixture behavior and all existing checks.
+The lint inventory runs in Bash. Its wrapper accepts only exit codes 0 (clean) and 1 (findings); any other nonzero status is propagated and terminates the inventory. No `--exit-zero` override is used. Formatter exit status 1 reports an unformatted baseline; other nonzero statuses fail the CI step. These commands do not fix files. Review each proposed rule and change before expanding the required selection. Prefer isolated mechanical import/format commits and review semantic modernization separately; do not use blanket unsafe fixes. Add a required read-only format gate only after the full scoped tree is clean. Preserve fixture behavior and all existing checks.
 
 ## Coverage on supported minimum Core
 

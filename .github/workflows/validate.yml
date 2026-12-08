@@ -47,18 +47,27 @@ jobs:
 
       - name: Inventory additional Ruff rules (advisory findings)
         run: |
+          ruff_inventory() {
+              local status=0
+              ruff check "$@" || status=$?
+              case "$status" in
+                  0|1) return 0 ;;
+                  *) return "$status" ;;
+              esac
+          }
+
           ruff --version
           for scope in custom_components tests scripts; do
             echo "::group::Ruff default selection — $scope"
-            ruff check --isolated --target-version py314 --exit-zero --statistics "$scope"
+            ruff_inventory --isolated --target-version py314 --statistics "$scope" || exit $?
             echo "::endgroup::"
             for rules in E,W,F I UP SIM TRY; do
               echo "::group::Ruff $rules — $scope"
-              ruff check --select "$rules" --exit-zero --statistics "$scope"
+              ruff_inventory --select "$rules" --statistics "$scope" || exit $?
               echo "::endgroup::"
             done
             echo "::group::Expanded Ruff diagnostics — $scope"
-            ruff check --select I,UP,SIM,TRY --exit-zero --output-format concise "$scope"
+            ruff_inventory --select I,UP,SIM,TRY --output-format concise "$scope" || exit $?
             echo "::endgroup::"
           done
 
