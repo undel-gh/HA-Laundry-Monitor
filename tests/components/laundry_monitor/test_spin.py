@@ -1,6 +1,6 @@
 """Test the standalone Spin Detector."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from custom_components.laundry_monitor.spin import (
     ElectricalSpinCandidateDetector,
@@ -40,7 +40,7 @@ def test_detects_repeated_vibration_with_context() -> None:
         min_cycle_seconds=600,
         activity_max_age_seconds=120,
     )
-    start = datetime(2026, 7, 13, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 7, 13, 12, 0, tzinfo=UTC)
     now = start + timedelta(minutes=20)
 
     first = _pulse(
@@ -77,7 +77,7 @@ def test_single_vibration_event_is_not_enough() -> None:
         min_cycle_seconds=0,
         activity_max_age_seconds=120,
     )
-    now = datetime(2026, 7, 13, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 13, 12, 0, tzinfo=UTC)
 
     result = _pulse(
         detector,
@@ -98,7 +98,7 @@ def test_old_vibration_evidence_expires() -> None:
         min_cycle_seconds=0,
         activity_max_age_seconds=120,
     )
-    start = datetime(2026, 7, 13, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 7, 13, 12, 0, tzinfo=UTC)
 
     _pulse(
         detector,
@@ -125,7 +125,7 @@ def test_recent_activity_is_required() -> None:
         min_cycle_seconds=0,
         activity_max_age_seconds=30,
     )
-    now = datetime(2026, 7, 13, 12, 10, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 13, 12, 10, tzinfo=UTC)
 
     detector.evaluate(
         vibration_active=False,
@@ -155,7 +155,7 @@ def test_minimum_cycle_time_is_required() -> None:
         min_cycle_seconds=600,
         activity_max_age_seconds=120,
     )
-    now = datetime(2026, 7, 13, 12, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 13, 12, 5, tzinfo=UTC)
 
     result = _pulse(
         detector,
@@ -177,7 +177,7 @@ def test_restore_evidence_prunes_window_and_avoids_synthetic_edge() -> None:
         min_cycle_seconds=0,
         activity_max_age_seconds=120,
     )
-    now = datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 9, 22, 12, 0, tzinfo=UTC)
     recent = (
         now - timedelta(seconds=120),
         now - timedelta(seconds=60),
@@ -215,7 +215,7 @@ def test_electrical_candidate_requires_configured_power_threshold() -> None:
         window_seconds=30,
         min_coverage_seconds=20,
     )
-    start = datetime(2026, 8, 19, 10, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
     detector.reset(now=start, power=150.0)
 
     result = detector.evaluate(
@@ -237,7 +237,7 @@ def test_electrical_candidate_detects_sustained_configured_power() -> None:
         min_coverage_seconds=20,
         power_threshold_w=100.0,
     )
-    start = datetime(2026, 8, 19, 10, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
     detector.reset(now=start, power=150.0)
 
     result = detector.evaluate(
@@ -260,7 +260,7 @@ def test_electrical_candidate_uses_time_weighted_median() -> None:
         min_coverage_seconds=20,
         power_threshold_w=100.0,
     )
-    start = datetime(2026, 8, 19, 10, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
     detector.reset(now=start, power=20.0)
     detector.evaluate(
         power=150.0,
@@ -298,7 +298,7 @@ def test_current_is_corroborating_only() -> None:
         power_threshold_w=100.0,
         current_threshold_a=0.7,
     )
-    start = datetime(2026, 8, 19, 10, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
     detector.reset(now=start, power=30.0, current=1.1)
 
     result = detector.evaluate(
@@ -321,7 +321,7 @@ def test_electrical_candidate_expires_when_power_source_is_stale() -> None:
         max_source_age_seconds=30,
         power_threshold_w=100.0,
     )
-    start = datetime(2026, 8, 19, 10, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
     detector.reset(now=start, power=150.0)
 
     fresh = detector.evaluate(
@@ -354,7 +354,7 @@ def test_same_value_update_refreshes_electrical_source() -> None:
         max_source_age_seconds=30,
         power_threshold_w=100.0,
     )
-    start = datetime(2026, 8, 19, 10, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
     detector.reset(now=start, power=150.0)
     detector.evaluate(
         power=150.0,

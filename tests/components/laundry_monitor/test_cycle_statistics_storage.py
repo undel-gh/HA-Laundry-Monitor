@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -21,7 +21,7 @@ def test_cycle_statistics_snapshot_round_trip() -> None:
             15,
             12,
             0,
-            tzinfo=timezone.utc,
+            tzinfo=UTC,
         ),
         cycle_started_at=datetime(
             2026,
@@ -29,7 +29,7 @@ def test_cycle_statistics_snapshot_round_trip() -> None:
             15,
             10,
             0,
-            tzinfo=timezone.utc,
+            tzinfo=UTC,
         ),
         laundry_present=True,
         cycle_energy_start=125.3,

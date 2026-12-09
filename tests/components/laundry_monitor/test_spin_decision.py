@@ -1,7 +1,7 @@
 """Pure ordered final-spin decision policy regression matrix (issue #3)."""
 
 from dataclasses import FrozenInstanceError, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -13,7 +13,7 @@ from custom_components.laundry_monitor.spin_decision import (
     decide_spin_confirmation,
 )
 
-NOW = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 
 
 def _evaluation(

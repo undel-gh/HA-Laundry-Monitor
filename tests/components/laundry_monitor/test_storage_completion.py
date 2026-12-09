@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from custom_components.laundry_monitor.const import LaundryCycleState
 from custom_components.laundry_monitor.storage import (
@@ -10,7 +10,7 @@ from custom_components.laundry_monitor.storage import (
     select_recovery_state,
 )
 
-NOW = datetime(2026, 7, 15, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
 
 
 def _snapshot(

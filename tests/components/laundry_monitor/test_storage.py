@@ -1,6 +1,6 @@
 """Test snapshot validation and recovery policy."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -16,8 +16,8 @@ def _snapshot(state: LaundryCycleState) -> RuntimeSnapshot:
     return RuntimeSnapshot(
         cycle_state=state,
         last_transition_reason="test",
-        last_state_change=datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
-        cycle_started_at=datetime(2026, 7, 14, 11, 0, tzinfo=timezone.utc),
+        last_state_change=datetime(2026, 7, 14, 12, 0, tzinfo=UTC),
+        cycle_started_at=datetime(2026, 7, 14, 11, 0, tzinfo=UTC),
         laundry_present=state in {
             LaundryCycleState.RUNNING,
             LaundryCycleState.FINAL_SPIN,
@@ -158,12 +158,12 @@ def test_invalid_heating_detected_timestamp_is_discarded_locally() -> None:
 
 def test_heating_detected_round_trip() -> None:
     """Test the latched heating fact survives serialization."""
-    detected_at = datetime(2026, 7, 14, 11, 10, tzinfo=timezone.utc)
+    detected_at = datetime(2026, 7, 14, 11, 10, tzinfo=UTC)
     snapshot = RuntimeSnapshot(
         cycle_state=LaundryCycleState.RUNNING,
         last_transition_reason="test",
-        last_state_change=datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
-        cycle_started_at=datetime(2026, 7, 14, 11, 0, tzinfo=timezone.utc),
+        last_state_change=datetime(2026, 7, 14, 12, 0, tzinfo=UTC),
+        cycle_started_at=datetime(2026, 7, 14, 11, 0, tzinfo=UTC),
         laundry_present=True,
         heating_detected=True,
         heating_detected_at=detected_at,
@@ -175,7 +175,7 @@ def test_heating_detected_round_trip() -> None:
 
 def test_not_seen_fingerprint_and_spin_evidence_round_trip() -> None:
     """Persist safe NOT_SEEN proof and the live vibration window."""
-    now = datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 9, 22, 12, 0, tzinfo=UTC)
     snapshot = RuntimeSnapshot(
         cycle_state=LaundryCycleState.RUNNING,
         last_transition_reason="test",
@@ -217,7 +217,7 @@ def test_not_seen_without_complete_fingerprint_fails_closed() -> None:
 
 def test_invalid_spin_evidence_timestamps_are_discarded_locally() -> None:
     """Bad vibration metadata must not discard the whole snapshot."""
-    now = datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 9, 22, 12, 0, tzinfo=UTC)
     stored = _snapshot(LaundryCycleState.RUNNING).as_storage_dict()
     stored["laundry_present"] = True
     stored["last_cycle_duration"] = 1234.0
@@ -295,7 +295,7 @@ def test_contradictory_heating_flags_keep_stricter_detected_fact() -> None:
 
 def test_last_unloaded_at_round_trip() -> None:
     """Test a recorded unload timestamp survives serialization."""
-    unloaded_at = datetime(2026, 7, 15, 9, 30, tzinfo=timezone.utc)
+    unloaded_at = datetime(2026, 7, 15, 9, 30, tzinfo=UTC)
     snapshot = RuntimeSnapshot(
         cycle_state=LaundryCycleState.IDLE,
         last_transition_reason="marked_unloaded",
@@ -343,7 +343,7 @@ def test_required_last_state_change_must_be_aware(
         door_open=False,
         activity_detected=True,
         vibration_active=True,
-        now=datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
         power_available=True,
     ) is LaundryCycleState.IDLE
     assert RuntimeSnapshot.from_storage_dict(
@@ -384,7 +384,7 @@ def test_invalid_cycle_start_drops_only_active_recovery(
         door_open=False,
         activity_detected=False,
         vibration_active=False,
-        now=datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
         max_active_snapshot_age_seconds=86400,
     ) is LaundryCycleState.IDLE
 
@@ -465,7 +465,7 @@ def test_missing_transition_time_forces_idle_even_for_nonactive_states(
         door_open=False,
         activity_detected=True,
         vibration_active=True,
-        now=datetime(2026, 7, 14, 12, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
         power_available=False,
     ) is LaundryCycleState.IDLE
 
