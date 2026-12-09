@@ -7,7 +7,6 @@ import pytest
 
 from scripts.verify_release import main, validate_release
 
-
 CHANGELOG_RC = "# Changelog\n\n## [0.1.8-rc8] - 2026-11-12\n\n- Fixes\n"
 CHANGELOG_STABLE = "# Changelog\n\n## [0.1.8] - 2026-11-12\n\n- Fixes\n"
 NOTES = "Release candidate with fixes and documented upgrade guidance."

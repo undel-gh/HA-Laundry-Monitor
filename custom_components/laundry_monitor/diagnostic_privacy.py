@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from math import isfinite
-import re
 from typing import Any
 
 from homeassistant.const import CONF_NAME

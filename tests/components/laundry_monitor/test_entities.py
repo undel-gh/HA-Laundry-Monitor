@@ -4,7 +4,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
@@ -17,6 +16,8 @@ from custom_components.laundry_monitor.const import (
     DOMAIN,
     LaundryCycleState,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 def _entity_id(

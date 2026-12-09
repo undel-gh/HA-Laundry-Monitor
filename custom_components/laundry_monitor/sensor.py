@@ -33,7 +33,6 @@ from .entity import LaundryMonitorEntity
 from .heating import HeatingState
 from .runtime import LaundryMonitorRuntime
 
-
 # UnitOfRatio was introduced in Core 2026.7; HACS supports Core 2026.6+.
 # Preserve the enum on newer Core and use the equivalent legacy constant
 # on the minimum supported release.

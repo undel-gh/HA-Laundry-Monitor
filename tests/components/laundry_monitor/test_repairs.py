@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CONF_NAME,
@@ -13,7 +12,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_DOOR_SENSOR,
@@ -26,6 +24,8 @@ from custom_components.laundry_monitor.repairs import (
     ISSUE_TRANSLATION_KEY,
     required_source_issue_id,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 def _create_entry() -> MockConfigEntry:

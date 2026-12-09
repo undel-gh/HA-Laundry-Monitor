@@ -16,7 +16,6 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_ACTIVITY_THRESHOLD,
@@ -43,6 +42,8 @@ from custom_components.laundry_monitor.diagnostics import (
     async_get_device_diagnostics,
 )
 from custom_components.laundry_monitor.repairs import required_source_issue_id
+
+from ._ha_compat import MockConfigEntry
 
 
 async def _async_setup_entry(

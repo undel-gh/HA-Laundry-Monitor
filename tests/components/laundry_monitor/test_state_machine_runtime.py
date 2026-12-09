@@ -2,7 +2,6 @@
 
 from homeassistant.const import CONF_NAME, STATE_OFF
 from homeassistant.core import HomeAssistant
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_DOOR_SENSOR,
@@ -12,6 +11,8 @@ from custom_components.laundry_monitor.const import (
     DOMAIN,
     LaundryCycleState,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 async def _setup_entry(hass: HomeAssistant) -> MockConfigEntry:

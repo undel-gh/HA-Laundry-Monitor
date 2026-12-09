@@ -1,6 +1,5 @@
-# Preserve the existing required rule families until the expanded baseline
-# has been reviewed. Additional families are inventoried separately in CI.
+# Required E/W/F and I. Further rule families remain advisory until reviewed.
 target-version = "py314"
 
 [lint]
-select = ["E", "W", "F"]
+select = ["E", "W", "F", "I"]

@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock
 from homeassistant.const import CONF_NAME, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_ACTIVITY_THRESHOLD,
@@ -30,15 +29,16 @@ from custom_components.laundry_monitor.const import (
     EVENT_FINAL_SPIN_DETECTED,
     EVENT_TRANSITION_REJECTED,
     HEATED_ELECTRICAL_CANDIDATE_MIN_DURATION,
-    LaundryCycleState,
     REASON_FINAL_SPIN_CONFIRMED,
+    LaundryCycleState,
 )
-
 from custom_components.laundry_monitor.heating import HeatingState
 from custom_components.laundry_monitor.storage import (
     RuntimeSnapshot,
     SnapshotReadResult,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 async def _setup_entry(

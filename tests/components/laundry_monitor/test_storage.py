@@ -11,6 +11,7 @@ from custom_components.laundry_monitor.storage import (
     select_recovery_state,
 )
 
+
 def _snapshot(state: LaundryCycleState) -> RuntimeSnapshot:
     return RuntimeSnapshot(
         cycle_state=state,

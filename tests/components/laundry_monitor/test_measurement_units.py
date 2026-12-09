@@ -16,16 +16,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from ._ha_compat import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
-from custom_components.laundry_monitor.sensor import (
-    CURRENT_SENSOR_DESCRIPTIONS,
-    SENSOR_DESCRIPTIONS,
-    LaundryMonitorSensor,
-)
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
     CONF_ENERGY_SENSOR,
@@ -35,7 +26,16 @@ from custom_components.laundry_monitor.const import (
     DOMAIN,
     LaundryCycleState,
 )
+from custom_components.laundry_monitor.sensor import (
+    CURRENT_SENSOR_DESCRIPTIONS,
+    SENSOR_DESCRIPTIONS,
+    LaundryMonitorSensor,
+)
 
+from ._ha_compat import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 _POWER_ENTITY = "sensor.washer_power"
 _CURRENT_ENTITY = "sensor.washer_current"

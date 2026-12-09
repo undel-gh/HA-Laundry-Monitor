@@ -6,7 +6,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_ACTIVITY_THRESHOLD,
@@ -17,8 +16,8 @@ from custom_components.laundry_monitor.const import (
     CONF_ELECTRICAL_SPIN_MIN_COVERAGE,
     CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
     CONF_ELECTRICAL_SPIN_WINDOW,
-    CONF_FINISHED_RETENTION,
     CONF_FINISH_CONFIRMATION,
+    CONF_FINISHED_RETENTION,
     CONF_HEATED_CYCLE_MIN_TIME,
     CONF_HEATING_CONFIRMATION,
     CONF_HEATING_OBSERVATION,
@@ -43,8 +42,8 @@ from custom_components.laundry_monitor.const import (
     DEFAULT_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
     DEFAULT_ELECTRICAL_SPIN_MIN_COVERAGE,
     DEFAULT_ELECTRICAL_SPIN_WINDOW,
-    DEFAULT_FINISHED_RETENTION,
     DEFAULT_FINISH_CONFIRMATION,
+    DEFAULT_FINISHED_RETENTION,
     DEFAULT_HEATED_CYCLE_MIN_TIME,
     DEFAULT_HEATING_CONFIRMATION,
     DEFAULT_HEATING_OBSERVATION,
@@ -61,6 +60,8 @@ from custom_components.laundry_monitor.const import (
     DEFAULT_START_THRESHOLD,
     DOMAIN,
 )
+
+from ._ha_compat import MockConfigEntry
 
 DEFAULT_OPTIONS = {
     CONF_ACTIVITY_THRESHOLD: DEFAULT_ACTIVITY_THRESHOLD,

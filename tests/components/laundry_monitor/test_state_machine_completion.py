@@ -12,10 +12,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
-from ._ha_compat import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.laundry_monitor.const import (
     CONF_ARMING_TIMEOUT,
@@ -30,13 +26,18 @@ from custom_components.laundry_monitor.const import (
     DOMAIN,
     EVENT_CYCLE_STARTED,
     EVENT_DOOR_OPENED_AFTER_FINISH,
-    LaundryCycleState,
     REASON_ARMING_TIMEOUT,
-    REASON_FINISHED_RETENTION_EXPIRED,
     REASON_FINISH_FALLBACK_CONFIRMED,
+    REASON_FINISHED_RETENTION_EXPIRED,
     REASON_POWER_ABOVE_START_THRESHOLD,
     REASON_POWER_SENSOR_RECOVERED,
     REASON_POWER_SENSOR_UNAVAILABLE,
+    LaundryCycleState,
+)
+
+from ._ha_compat import (
+    MockConfigEntry,
+    async_fire_time_changed,
 )
 
 

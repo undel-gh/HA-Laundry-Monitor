@@ -7,9 +7,9 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, PLATFORMS
+from .repairs import LaundryMonitorRepairs
 from .runtime import LaundryMonitorRuntime
 from .storage import LaundryStateStore
-from .repairs import LaundryMonitorRepairs
 
 type LaundryMonitorConfigEntry = ConfigEntry[LaundryMonitorRuntime]
 
