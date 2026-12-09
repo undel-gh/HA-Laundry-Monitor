@@ -42,6 +42,67 @@ jobs:
       - name: Install Ruff and Markdown parser
         run: python -m pip install ruff==0.16.8 markdown-it-py==4.0.0
 
+      - name: Produce Stage 5 formatting witness (temporary rehearsal only)
+        run: |
+          python - <<'PY'
+          import ast
+          import base64
+          import hashlib
+          import json
+          import subprocess
+          from pathlib import Path
+
+          scopes = ["custom_components", "tests", "scripts"]
+          paths = [
+              Path(p.decode()) for p in subprocess.check_output(
+                  ["git", "ls-files", "-z", "--", *scopes]
+              ).split(b"\0") if p.endswith(b".py")
+          ]
+          assert len(paths) == 54, len(paths)
+          before = {p: p.read_bytes() for p in paths}
+          print("FORMAT_VERSION", subprocess.check_output(
+              ["ruff", "--version"], text=True
+          ).strip(), flush=True)
+          subprocess.run(["ruff", "format", *scopes], check=True)
+          subprocess.run(["ruff", "format", "--check", *scopes], check=True)
+          changed = [p for p in paths if before[p] != p.read_bytes()]
+          assert len(changed) == 43, len(changed)
+          for p in paths:
+              old = ast.dump(ast.parse(before[p], type_comments=True),
+                             include_attributes=False)
+              new = ast.dump(ast.parse(p.read_bytes(), type_comments=True),
+                             include_attributes=False)
+              assert old == new, f"AST mismatch: {p}"
+          print("FORMAT_AST_PASS", len(paths), flush=True)
+          actual = subprocess.check_output(
+              ["git", "diff", "--name-only", "-z"]
+          ).split(b"\0")
+          assert set(x.decode() for x in actual if x) == set(map(str, changed))
+          subprocess.run(["git", "diff", "--check"], check=True)
+          for p in changed:
+              print("FORMAT_BLOB", json.dumps({
+                  "path": str(p),
+                  "old": subprocess.check_output(
+                      ["git", "rev-parse", f"HEAD:{p}"], text=True
+                  ).strip(),
+                  "new": subprocess.check_output(
+                      ["git", "hash-object", str(p)], text=True
+                  ).strip(),
+              }), flush=True)
+          patch = subprocess.check_output([
+              "git", "diff", "--no-ext-diff", "--no-color", "--binary",
+              "--", *scopes
+          ])
+          print("FORMAT_PATCH_SHA256", hashlib.sha256(patch).hexdigest(),
+                flush=True)
+          encoded = base64.b64encode(patch).decode("ascii")
+          chunks = [encoded[i:i+3000] for i in range(0, len(encoded), 3000)]
+          print("FORMAT_PATCH_COUNT", len(chunks), flush=True)
+          for i, chunk in enumerate(chunks):
+              print(f"FORMAT_PATCH {i} {chunk}", flush=True)
+          print("FORMAT_WITNESS_COMPLETE", flush=True)
+          PY
+
       - name: Check style without changing files
         run: ruff check custom_components tests scripts
 
