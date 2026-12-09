@@ -1,5 +1,5 @@
-# Required E/W/F and I. Further rule families remain advisory until reviewed.
+# Required E/W/F, I and UP. SIM and TRY remain advisory until reviewed.
 target-version = "py314"
 
 [lint]
-select = ["E", "W", "F", "I"]
+select = ["E", "W", "F", "I", "UP"]
