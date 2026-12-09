@@ -727,3 +727,20 @@ def test_decode_rejects_propagated_conversion_overflow(
     assert result.snapshot is None
     assert result.invalid_fields == ("last_state_change",)
     assert RuntimeSnapshot.from_storage_dict(stored) is None
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize(
+    ("decoder", "safe_decoder"),
+    [
+        (storage._optional_finite_float, storage._safe_optional_finite_float),
+        (storage._optional_positive_int, storage._safe_optional_positive_int),
+    ],
+)
+def test_numeric_decoders_preserve_boolean_rejection(
+    decoder, safe_decoder, value: bool
+) -> None:
+    """Booleans remain invalid numeric values, not numeric observations."""
+    with pytest.raises(ValueError):
+        decoder(value)
+    assert safe_decoder(value) is None
+

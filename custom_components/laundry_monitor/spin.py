@@ -274,10 +274,9 @@ class ElectricalSpinCandidateDetector:
             and self.power_rolling_median >= self.power_threshold_w
         )
 
-        if self.current_threshold_a is None:
-            self.current_corroborated = None
-        elif (
-            not self.current_source_fresh
+        if (
+            self.current_threshold_a is None
+            or not self.current_source_fresh
             or self.current_rolling_median is None
             or self.current_coverage_seconds < self.min_coverage_seconds
         ):

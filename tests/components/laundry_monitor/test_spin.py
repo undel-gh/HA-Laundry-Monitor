@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from custom_components.laundry_monitor.spin import (
     ElectricalSpinCandidateDetector,
     SpinDetector,
@@ -311,6 +313,47 @@ def test_current_is_corroborating_only() -> None:
 
     assert result.candidate is False
     assert result.current_corroborated is True
+
+
+@pytest.mark.parametrize(
+    ("threshold", "current", "elapsed", "expected"),
+    [
+        pytest.param(None, 1.1, 20, None, id="threshold-disabled"),
+        pytest.param(0.7, 1.1, 31, None, id="source-stale"),
+        pytest.param(0.7, 1.1, 0, None, id="median-unavailable"),
+        pytest.param(0.7, 1.1, 19, None, id="coverage-insufficient"),
+        pytest.param(0.7, None, 20, None, id="source-unavailable"),
+        pytest.param(0.7, 0.6, 20, False, id="below-threshold"),
+        pytest.param(0.7, 0.7, 20, True, id="at-threshold"),
+    ],
+)
+def test_current_corroboration_readiness(
+    threshold: float | None,
+    current: float | None,
+    elapsed: int,
+    expected: bool | None,
+) -> None:
+    """Preserve tri-state corroboration and independent power candidacy."""
+    detector = ElectricalSpinCandidateDetector(
+        window_seconds=30,
+        min_coverage_seconds=20,
+        max_source_age_seconds=30,
+        power_threshold_w=100.0,
+        current_threshold_a=threshold,
+    )
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
+    detector.reset(now=start, power=150.0, current=current)
+
+    result = detector.evaluate(
+        power=150.0,
+        current=current,
+        power_updated=False,
+        current_updated=False,
+        now=start + timedelta(seconds=elapsed),
+    )
+
+    assert result.current_corroborated is expected
+    assert result.candidate is (20 <= elapsed <= 30)
 
 
 def test_electrical_candidate_expires_when_power_source_is_stale() -> None:

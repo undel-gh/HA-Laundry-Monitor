@@ -293,7 +293,8 @@ def _optional_finite_float(value: Any) -> float | None:
     if value is None:
         return None
     if isinstance(value, bool):
-        raise ValueError
+        # Preserve the decoder's existing invalid-value exception contract.
+        raise ValueError  # noqa: TRY004
     number = float(value)
     if not isfinite(number):
         raise ValueError
@@ -312,7 +313,8 @@ def _optional_positive_int(value: Any) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool):
-        raise ValueError
+        # Preserve the decoder's existing invalid-value exception contract.
+        raise ValueError  # noqa: TRY004
     number = int(value)
     if number <= 0 or str(number) != str(value).strip():
         raise ValueError
