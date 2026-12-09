@@ -4,7 +4,7 @@ This maintainer workflow supports [issue #42](https://github.com/undel-gh/HA-Lau
 
 ## Environment and required checks
 
-Use Python 3.14 and the same pinned tooling as the Validate workflow. Keep separate environments for each supported Core and fixture combination (minimum 2026.6.0, legacy 2026.10.4, current 2026.11.1). Never install both Home Assistant pytest fixture distributions in one environment. The existing required lint families E/W/F are configured in `ruff.toml`; the workflow uses Ruff 0.16.8. No CI step writes fixes back to the repository.
+Use Python 3.14 and the same pinned tooling as the Validate workflow. Keep separate environments for each supported Core and fixture combination (minimum 2026.6.0, legacy 2026.10.4, current 2026.11.1). Never install both Home Assistant pytest fixture distributions in one environment. The required lint families E/W/F/I are configured in `ruff.toml`; the workflow uses Ruff 0.16.8. No CI step writes fixes back to the repository.
 
 ```sh
 python -m pip install ruff==0.16.8 markdown-it-py==4.0.0
@@ -13,7 +13,7 @@ python -m unittest discover -s scripts -p test_check_doc_links.py
 python scripts/check_doc_links.py
 ```
 
-## Baseline inventory (not additional required lint gates yet)
+## Baseline and additional advisory inventory
 
 The audit used Ruff 0.17.6 and reported 71 findings beyond the existing gate. Do not equate that reported selection with the actual default selection of the pinned version. Reproduce the pinned inventory separately for production, tests and scripts:
 
@@ -38,7 +38,7 @@ done
 ruff format --check custom_components tests scripts
 ```
 
-The lint inventory runs in Bash. Its wrapper accepts only exit codes 0 (clean) and 1 (findings); any other nonzero status is propagated and terminates the inventory. No `--exit-zero` override is used. Formatter exit status 1 reports an unformatted baseline; other nonzero statuses fail the CI step. These commands do not fix files. Review each proposed rule and change before expanding the required selection. Prefer isolated mechanical import/format commits and review semantic modernization separately; do not use blanket unsafe fixes. Add a required read-only format gate only after the full scoped tree is clean. Preserve fixture behavior and all existing checks.
+The lint inventory runs in Bash. Its wrapper accepts only exit codes 0 (clean) and 1 (findings); any other nonzero status is propagated and terminates the inventory. No `--exit-zero` override is used. Formatter exit status 1 reports an unformatted baseline; other nonzero statuses fail the CI step. These commands do not fix files. I (import sorting) is now required; UP, SIM and TRY remain advisory. The inventory continues to show E/W/F and I separately for comparability with the stage 1 baseline. Review each proposed rule and change before expanding the required selection. Prefer isolated mechanical import/format commits and review semantic modernization separately; do not use blanket unsafe fixes. Add a required read-only format gate only after the full scoped tree is clean. Preserve fixture behavior and all existing checks.
 
 ## Coverage on supported minimum Core
 
