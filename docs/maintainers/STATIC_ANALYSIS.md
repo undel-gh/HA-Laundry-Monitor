@@ -88,6 +88,76 @@ python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --
 
 Record the exact tool/environment, findings, and justified exceptions before considering a required type gate. Strict mypy is not assumed to pass.
 
+### Recorded advisory baseline and disposition (stage 7)
+
+The verified stage 6 merge baseline is commit `3812cf4cdddc450a39a7d1b57e4e9490e3a93c9c`, [Validate #660 / 48352162235](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48352162235), minimum job 148475392077. Python 3.14.10, Core 2026.6.0, pytest-homeassistant-custom-component 0.13.336, mypy 1.19.1, dependency check successful. The command above reported **16 errors in 5 files (19 source files checked)**. This is a genuine non-clean type-check result, not a mypy pass or an installation failure. The supported runtime regression suites passed on all three Cores.
+
+The following disposition covers every diagnostic in that exact baseline. Line numbers identify the baseline and may move in later changes. Grouped rows account for all messages at the listed sites.
+
+| Site and count | Diagnostic | Assessment and follow-up |
+| --- | --- | --- |
+| `spin.py:261` (3) | `operator`: float >= None; float <= None; None left operand for >= | Narrowing relationship lost through the separate power_ready boolean. Its guard checks threshold and median presence, freshness and coverage before comparison. Express the same short-circuit conditions in a way mypy can prove, preserving power candidacy and current corroboration. [#57](https://github.com/undel-gh/HA-Laundry-Monitor/issues/57), coordinate with #44. |
+| `storage.py:258` (1) | `arg-type`: LaundryCycleState or None passed as cycle_state | Invalid enum values are recorded and rejected before construction; mypy cannot infer that an empty invalid set proves a valid enum. Typed validated identity boundary, preserving all collected corruption fields. #57 / #44. |
+| `storage.py:259` (1) | `arg-type`: Any or None passed as last_transition_reason | Existing nonempty-string validation and aggregate invalid-field rejection are not reflected in the inferred type. Same validated boundary; no coercion of corrupt data. #57 / #44. |
+| `storage.py:262` (1) | `arg-type`: Any or None passed as laundry_present | Existing boolean validation and aggregate rejection are not reflected in the inferred type. Preserve actual boolean-only mandatory field semantics, not truthiness coercion. #57 / #44. |
+| `config_flow.py:187` (1) | `typeddict-item`: str instead of TextSelectorType | Runtime-accepted text selector literal is narrower in HA's declared API. Verify the supported typed enum value and equivalent selector serialization. [#40](https://github.com/undel-gh/HA-Laundry-Monitor/issues/40). |
+| `config_flow.py:258` (1) | `misc`: cannot infer dictionary key type KT | Conditional schema dictionary unpack alongside Voluptuous markers needs an explicit schema mapping contract; preserve required/optional keys, defaults and conditional current options. #40. |
+| `sensor.py:40` (1) | `attr-defined`: UnitOfRatio missing in homeassistant.const | Minimum-Core compatibility boundary: existing guarded import intentionally falls back to PERCENTAGE when UnitOfRatio is unavailable; newer Core uses the enum. Verify both supported API paths, not just string equality. Preserve minimum compatibility. #57. |
+| `diagnostic_privacy.py:116` (1) | `arg-type`: set[str or None] instead of set[str] | HA converter unit vocabulary typing includes None; _allowed already returns for None before string membership. Model the bounded vocabulary accurately without broadening the accepted labels. [#41](https://github.com/undel-gh/HA-Laundry-Monitor/issues/41). |
+| `diagnostic_privacy.py:188` (1) | `arg-type`: object instead of set[str] | Mixed allowlist sets cause overly broad inference of mapping values. Explicit attribute-to-allowlist type, preserving the fixed keys and membership checks. #41. |
+| `diagnostic_privacy.py:235` (1) | `misc`: generator tuple contains bool, str or None | SourceAliases.project initially infers string-or-null dictionary values, then deliberately inserts sanitized flags. Declare the actual heterogeneous projection, including redaction/null. #41. |
+| `diagnostic_privacy.py:238` (1) | `misc`: generator tuple contains int, float, str or None | Same projection inference for sanitized numeric values. Preserve numeric values, redaction and legacy numeric strings. #41. |
+| `diagnostic_privacy.py:276` (1) | `assignment`: bool, str or None assigned to str or None | safe_snapshot initially infers string-or-null values then inserts sanitized flags. Explicit snapshot projection contract. #41. |
+| `diagnostic_privacy.py:287` (1) | `assignment`: int, float, str or None assigned to str or None | Same snapshot projection inference for sanitized numeric values. #41. |
+| `diagnostic_privacy.py:292` (1) | `assignment`: list[str or None] or str assigned to str or None | Same snapshot projection inference for sanitized timestamp list or redaction marker. Preserve list element nullability and redaction. #41. |
+
+All 16 messages are retained in the advisory inventory; none are suppressed or declared fixed. Two flow diagnostics are tracked in #40, seven privacy/schema diagnostics in #41, and six detector/snapshot narrowing diagnostics plus one HA API compatibility diagnostic in #57 (seven total). #57 coordinates detector/snapshot work with #44, without making unrelated sensor compatibility part of runtime decomposition.
+
+Source inspection identifies validation/type-inference boundaries, heterogeneous projection types and a supported-version import boundary. It does not establish an invalid detector comparison, corrupt snapshot acceptance, changed option validation, private data disclosure or unsupported minimum-Core import at runtime. Passing tests do not prove the absence of all type-related defects. Existing tests exercise missing thresholds and stale sources, corrupt and valid snapshots, config/options flows, both diagnostics exports and percentage sensor metadata; the follow-up issues specify additional narrowing/schema/compatibility checks as appropriate.
+
+**Disposition:** retain the current advisory mypy command and continue-on-error policy. Do not mix detector, snapshot, flow or privacy contract refactors into the final CI acceptance PR. No new type ignores, global missing-import ignores, unchecked widening to Any or mandatory type gate. The 16-message baseline is a historical reference, not an accepted error-count budget or a fixed numerical threshold. Inspect actual mypy messages and tool/dependency success in reviews; investigate new or changed findings. Re-evaluate the residual findings in #40/#41/#57 and only propose promotion separately after a stable clean supported baseline and documented exceptions. Compatibility-sensitive typing must be checked on the relevant supported versions; the current automated mypy baseline is minimum Core only. A strict mandatory mypy gate is not required by #42.
+
+## Issue #42 acceptance evidence (stages 1–7)
+
+The staged PRs and their post-merge exact-SHA runs are the audit trail. Each of the first six stages was independently reviewed and validated before the next stage. The following runs succeeded on the actual squash-merge commit, not an earlier candidate:
+
+| Stage | PR | Main SHA | Post-merge validation |
+| --- | --- | --- | --- |
+| 1 — explicit configuration and baseline | [#50](https://github.com/undel-gh/HA-Laundry-Monitor/pull/50) | `5ba954ed0841c16fa87d2cf470a0f3bd661c44a3` | [#646](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48268227511), 7/7 |
+| 2 — import sorting | [#51](https://github.com/undel-gh/HA-Laundry-Monitor/pull/51) | `85b764feace058a14d657d18741497fb8dc5d222` | [#649](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48277407622), 7/7 |
+| 3 — UP017 and UP gate | [#52](https://github.com/undel-gh/HA-Laundry-Monitor/pull/52) | `200d36faef13346b6a4e9596236bda2f835ad90f` | [#651](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48289731375), 7/7 |
+| 4 — selected SIM/TRY and justified exceptions | [#53](https://github.com/undel-gh/HA-Laundry-Monitor/pull/53) | `745219544fd6e0275e4657d1b22cd2aafb56bceb` | [#653](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48322269085), 7/7 |
+| 5 — mechanical formatting | [#55](https://github.com/undel-gh/HA-Laundry-Monitor/pull/55) | `d701847f62d9cbe036a61103324426bd66f47150` | [#657](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48344812338), 7/7 |
+| 6 — required format gate | [#56](https://github.com/undel-gh/HA-Laundry-Monitor/pull/56) | `3812cf4cdddc450a39a7d1b57e4e9490e3a93c9c` | [#660](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48352162235), 7/7 |
+
+The temporary formatter rehearsal PR #54 was closed without merge; it is not an accepted implementation stage. Stage 7 records the advisory type disposition and final acceptance evidence without changing Python source or workflow. Its own exact-HEAD CI, independent reviews, merge and post-merge validation must be recorded before closing #42.
+
+| Pinned Ruff inventory | Stage 1 production | Stage 1 tests | Stage 1 scripts | Stage 6 unsuppressed |
+| --- | ---: | ---: | ---: | ---: |
+| E/W/F | 0 | 0 | 0 | 0 |
+| I001 | 7 | 19 | 0 | 0 |
+| UP017 | 0 | 42 | 0 | 0 |
+| SIM114 | 1 | 0 | 0 | 0 |
+| SIM102 | 0 | 0 | 1 | 0 |
+| TRY004 | 2 | 0 | 0 | 0 |
+| Total | 10 | 61 | 1 | 0 |
+
+Ruff 0.16.8 isolated default inventory and named-family inventory were measured separately in #646; they happened to report the same counts on that tree, not a general equivalence of rule selection. 72 initial diagnostics: 70 resolved and two documented line-local TRY004 exceptions, visible at storage.py:289 and :309 in the stage 6 raw inventory. Required E/W/F/I/UP/SIM102/SIM114/TRY004 is clean. Broader SIM/TRY stays advisory. Stage 5 formatted 43 files (11 already clean); all 54 now pass the required read-only format step. The existing active [Ruff for main ruleset](https://github.com/undel-gh/HA-Laundry-Monitor/rules/27128005) requires Ruff check, HACS, Hassfest and aggregate Tests; its status-check policy is strict. No protection changes were needed.
+
+| Supported regression baseline | Stage 1 (#646) | Stage 6 (#660) |
+| --- | ---: | ---: |
+| Pytest passed per Core | 488 | 499 |
+| Covered statements / total | 1999/2061 (96.99%) | 1998/2059 (97.04%) |
+| Covered branches / total | 514/580 (88.62%) | 513/578 (88.75%) |
+| Measured integration files | 19 | 19 |
+| Advisory mypy errors | 16 in 5 files | 16 in 5 files |
+
+The 11 extra cases are from stage 4, whose equivalent guard consolidation changed source statement/branch denominators; the stage 4 coverage delta was explained in PR #53. Stage 5 per-file coverage counts and diagnostic messages were unchanged despite line shifts. Coverage 7.14.0 on minimum Core 2026.6.0 with Python 3.14.10 and fixture 0.13.336; only the integration is measured. Tests, scripts, dependencies and HA itself are outside the coverage source scope; no additional path or branch exclusions were introduced. Independent minimum-Core reviews reported zero excluded lines. All 499 tests passed on each supported Core in #660 with no skipped cases reported in the summaries; current Core reported five warnings. No arbitrary coverage target or coverage failure threshold.
+
+The full matrix remains minimum 2026.6.0 / legacy 2026.10.4 / current 2026.11.1 with separate pinned fixture environments (0.13.336 / 0.13.375 / official 2026.11.1), compile checks and stable aggregate Tests. The release audit workflow, manifest, HA minimum and release versions remain unchanged across these stages; release verifier Python code received only the independently reproduced formatting changes in stage 5. Markdown checker tests and link validation remain required (stage 6: 9 tests, 21 files, 92 local links, zero errors). Newly documented external references are intentionally not fetched by the link checker.
+
+The original #42 acceptance criteria are addressed by the explicit pinned configuration/inventory, reviewed rule and exception decisions, separate formatter-only change and required format gate, supported line/branch measurement, explicit advisory mypy evaluation and disposition, and preserved CI/review contracts. Closure is conditional on the stage 7 PR completing its own review and post-merge checks. Residual typing work remains open under the named follow-up issues; this is not a claim of clean mypy, complete architecture cleanup or overall 1.0.0 release readiness.
+
 ## Review and disposition
 
 Keep the baseline measurement separate from lint fixes, formatting changes and gate promotion. Capture results on the exact PR HEAD, review against the issue acceptance criteria, preserve stable required check names, and confirm the full supported matrix and independent review before merging. Record post-merge CI on the actual merge SHA. No runtime or release change is required for baseline measurement.
