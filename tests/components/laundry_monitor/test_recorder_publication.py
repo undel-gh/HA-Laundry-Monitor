@@ -1,6 +1,6 @@
 """Ensure runtime updates do not create unnecessary HA state publications."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -95,7 +95,7 @@ def test_binary_sensor_updates_only_on_its_own_value_change() -> None:
 
 def test_legacy_duration_publishes_only_on_cycle_boundaries() -> None:
     """Time passing must never trigger a legacy duration state write."""
-    start = datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 12, 12, 0, tzinfo=UTC)
     runtime = _runtime(
         cycle_state=LaundryCycleState.RUNNING,
         cycle_started_at=start,
@@ -136,7 +136,7 @@ def test_legacy_duration_publishes_only_on_cycle_boundaries() -> None:
 
 def test_cycle_start_sensor_tracks_only_active_cycles() -> None:
     """One timestamp replaces repeated duration state publications."""
-    start = datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 12, 12, 0, tzinfo=UTC)
     runtime = _runtime(
         cycle_state=LaundryCycleState.IDLE, cycle_started_at=None
     )

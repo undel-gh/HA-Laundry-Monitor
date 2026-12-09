@@ -1,6 +1,6 @@
 """Test hardened Laundry Monitor state transitions."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -29,7 +29,7 @@ def test_all_declared_transitions_are_applied(
     result = machine.transition(
         new_state,
         reason="test",
-        now=datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 14, 12, 0, tzinfo=UTC),
     )
 
     assert result.status is TransitionStatus.APPLIED
@@ -55,7 +55,7 @@ def test_all_undeclared_transitions_are_rejected(
     result = machine.transition(
         new_state,
         reason="illegal",
-        now=datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 14, 12, 0, tzinfo=UTC),
     )
 
     assert result.status is TransitionStatus.REJECTED
@@ -68,7 +68,7 @@ def test_same_state_is_no_change() -> None:
     result = machine.transition(
         LaundryCycleState.RUNNING,
         reason="duplicate",
-        now=datetime(2026, 7, 14, 12, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 14, 12, 0, tzinfo=UTC),
     )
 
     assert result.status is TransitionStatus.NO_CHANGE
