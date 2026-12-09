@@ -5,7 +5,6 @@ from typing import get_type_hints
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_DOOR_SENSOR,
@@ -14,6 +13,8 @@ from custom_components.laundry_monitor.const import (
     CONF_VIBRATION_SENSOR,
     DOMAIN,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 def test_integration_modules_can_be_imported() -> None:

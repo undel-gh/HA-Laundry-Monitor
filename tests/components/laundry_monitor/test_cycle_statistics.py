@@ -15,10 +15,6 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from ._ha_compat import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.laundry_monitor import DATA_STATE_STORE
 from custom_components.laundry_monitor.const import (
@@ -31,6 +27,11 @@ from custom_components.laundry_monitor.const import (
 )
 from custom_components.laundry_monitor.diagnostics import (
     async_get_config_entry_diagnostics,
+)
+
+from ._ha_compat import (
+    MockConfigEntry,
+    async_fire_time_changed,
 )
 
 

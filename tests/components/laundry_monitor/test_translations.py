@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-
 COMPONENT_DIR = (
     Path(__file__).resolve().parents[3]
     / "custom_components"

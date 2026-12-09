@@ -11,10 +11,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from ._ha_compat import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_ACTIVITY_THRESHOLD,
@@ -26,9 +22,14 @@ from custom_components.laundry_monitor.const import (
     CONF_TRACK_LAUNDRY,
     CONF_VIBRATION_SENSOR,
     DOMAIN,
-    LaundryCycleState,
     REASON_FINISH_FALLBACK_CONFIRMED,
     REASON_FINISH_INACTIVITY_CONFIRMED,
+    LaundryCycleState,
+)
+
+from ._ha_compat import (
+    MockConfigEntry,
+    async_fire_time_changed,
 )
 
 

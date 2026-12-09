@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
@@ -20,6 +18,8 @@ from custom_components.laundry_monitor.const import (
     CONF_VIBRATION_SENSOR,
     DOMAIN,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 async def test_user_flow(

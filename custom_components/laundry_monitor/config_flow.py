@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import (
@@ -83,10 +82,10 @@ from .const import (
     DEFAULT_HEATING_OBSERVATION,
     DEFAULT_HYBRID_SPIN_ENABLED,
     DEFAULT_HYBRID_SPIN_REQUIRED_EVENTS,
+    DEFAULT_NAME,
     DEFAULT_POWER_UNAVAILABLE_GRACE,
     DEFAULT_RUNNING_FINISH_CONFIRMATION,
     DEFAULT_SNAPSHOT_MAX_AGE,
-    DEFAULT_NAME,
     DEFAULT_SPIN_ACTIVITY_MAX_AGE,
     DEFAULT_SPIN_MIN_CYCLE_TIME,
     DEFAULT_SPIN_REQUIRED_EVENTS,

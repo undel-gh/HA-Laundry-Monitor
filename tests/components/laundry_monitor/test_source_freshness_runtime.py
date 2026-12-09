@@ -15,7 +15,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
@@ -32,6 +31,7 @@ from custom_components.laundry_monitor.const import (
 from custom_components.laundry_monitor.heating import HeatingState
 from custom_components.laundry_monitor.runtime import LaundryMonitorRuntime
 
+from ._ha_compat import MockConfigEntry
 
 POWER = "sensor.washer_power"
 CURRENT = "sensor.washer_current"

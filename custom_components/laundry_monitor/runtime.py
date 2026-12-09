@@ -97,7 +97,6 @@ from .const import (
     EVENT_STATE_CHANGED,
     EVENT_TRANSITION_REJECTED,
     HEATED_ELECTRICAL_CANDIDATE_MIN_DURATION,
-    LaundryCycleState,
     REASON_ARMING_TIMEOUT,
     REASON_DOOR_CLOSED,
     REASON_DOOR_OPENED_BEFORE_START,
@@ -113,6 +112,7 @@ from .const import (
     REASON_STATE_RECOVERY_FALLBACK,
     REASON_STATE_RESTORED,
     SIGNAL_RUNTIME_UPDATED,
+    LaundryCycleState,
 )
 from .finish import FinishDetector, FinishEvaluation
 from .heating import (

@@ -6,7 +6,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor.const import (
     CONF_ACTIVITY_THRESHOLD,
@@ -61,6 +60,8 @@ from custom_components.laundry_monitor.const import (
     DEFAULT_START_THRESHOLD,
     DOMAIN,
 )
+
+from ._ha_compat import MockConfigEntry
 
 DEFAULT_OPTIONS = {
     CONF_ACTIVITY_THRESHOLD: DEFAULT_ACTIVITY_THRESHOLD,

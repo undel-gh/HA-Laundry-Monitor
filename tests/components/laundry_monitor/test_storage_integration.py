@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 import logging
+from datetime import timedelta
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -11,7 +11,6 @@ from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, CONF_NAME, STATE_OFF
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
-from ._ha_compat import MockConfigEntry
 
 from custom_components.laundry_monitor import DATA_STATE_STORE
 from custom_components.laundry_monitor.const import (
@@ -27,9 +26,9 @@ from custom_components.laundry_monitor.const import (
     EVENT_FINAL_SPIN_DETECTED,
     EVENT_MACHINE_UNLOADED,
     EVENT_STATE_CHANGED,
-    LaundryCycleState,
     REASON_STATE_RECOVERY_FALLBACK,
     REASON_STATE_RESTORED,
+    LaundryCycleState,
 )
 from custom_components.laundry_monitor.heating import HeatingState
 from custom_components.laundry_monitor.storage import (
@@ -38,6 +37,8 @@ from custom_components.laundry_monitor.storage import (
     LaundryStateStore,
     RuntimeSnapshot,
 )
+
+from ._ha_compat import MockConfigEntry
 
 
 def _set_source_states(

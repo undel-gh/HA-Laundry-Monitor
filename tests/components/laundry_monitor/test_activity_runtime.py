@@ -5,10 +5,6 @@ from datetime import timedelta
 from homeassistant.const import CONF_NAME, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from ._ha_compat import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_ACTIVITY_THRESHOLD,
@@ -19,10 +15,15 @@ from custom_components.laundry_monitor.const import (
     CONF_TRACK_LAUNDRY,
     CONF_VIBRATION_SENSOR,
     DOMAIN,
-    LaundryCycleState,
     REASON_DOOR_CLOSED,
     REASON_DOOR_OPENED_BEFORE_START,
     REASON_POWER_ABOVE_START_THRESHOLD,
+    LaundryCycleState,
+)
+
+from ._ha_compat import (
+    MockConfigEntry,
+    async_fire_time_changed,
 )
 
 

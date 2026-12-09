@@ -10,7 +10,6 @@ from homeassistant.helpers.entity import Entity
 from .const import DOMAIN
 from .runtime import LaundryMonitorRuntime
 
-
 # A dispatcher notification is not necessarily a Home Assistant state change.
 
 

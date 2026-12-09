@@ -1,6 +1,9 @@
 """Test the standalone Finish Detector."""
+
 from datetime import datetime, timedelta, timezone
+
 from custom_components.laundry_monitor.finish import FinishDetector
+
 
 def test_detects_sustained_quiet_period() -> None:
     detector=FinishDetector(confirmation_seconds=180)
