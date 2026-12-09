@@ -170,12 +170,14 @@ def check_links(
                     continue
             # Non-Markdown targets (e.g. source-code line anchors) are
             # checked for existence only; their fragments are not headings.
-            if target.suffix.lower() == ".md":
-                if fragment not in document_at(target).anchors:
-                    errors.append(
-                        f"{location}: missing heading/anchor: "
-                        f"{link.destination}"
-                    )
+            if (
+                target.suffix.lower() == ".md"
+                and fragment not in document_at(target).anchors
+            ):
+                errors.append(
+                    f"{location}: missing heading/anchor: "
+                    f"{link.destination}"
+                )
 
     return errors, local_count, external_count
 
