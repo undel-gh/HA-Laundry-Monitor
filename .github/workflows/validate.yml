@@ -67,12 +67,36 @@ jobs:
           subprocess.run(["ruff", "format", "--check", *scopes], check=True)
           changed = [p for p in paths if before[p] != p.read_bytes()]
           assert len(changed) == 43, len(changed)
+          def semantic_ast(source):
+              tree = ast.parse(source, type_comments=True)
+              nodes = list(ast.walk(tree))
+              bindings = []
+              for ignore in tree.type_ignores:
+                  candidates = [
+                      (i, node) for i, node in enumerate(nodes)
+                      if isinstance(node, ast.stmt)
+                      and node.lineno <= ignore.lineno <= node.end_lineno
+                  ]
+                  assert candidates, f"Unbound type-ignore: {ignore.lineno}"
+                  i, node = min(
+                      candidates,
+                      key=lambda pair: (
+                          pair[1].end_lineno - pair[1].lineno, -pair[0]
+                      ),
+                  )
+                  bindings.append((i, ignore.tag, ast.dump(node)))
+                  # TypeIgnore.lineno is an AST field, not a location
+                  # attribute; normalize only after recording its target.
+                  ignore.lineno = 0
+              return ast.dump(tree, include_attributes=False), bindings
+
           for p in paths:
-              old = ast.dump(ast.parse(before[p], type_comments=True),
-                             include_attributes=False)
-              new = ast.dump(ast.parse(p.read_bytes(), type_comments=True),
-                             include_attributes=False)
-              assert old == new, f"AST mismatch: {p}"
+              old = semantic_ast(before[p])
+              new = semantic_ast(p.read_bytes())
+              assert old == new, f"AST/type-ignore binding mismatch: {p}"
+              if old[1]:
+                  print("FORMAT_TYPE_IGNORE_PASS", str(p), len(old[1]),
+                        flush=True)
           print("FORMAT_AST_PASS", len(paths), flush=True)
           actual = subprocess.check_output(
               ["git", "diff", "--name-only", "-z"]
