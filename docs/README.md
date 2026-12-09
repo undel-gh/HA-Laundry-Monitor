@@ -23,6 +23,7 @@
 
 - [Release checklist (EN)](maintainers/RELEASE_CHECKLIST.en.md) — authoritative release procedure.
 - [Release checklist (RU)](maintainers/RELEASE_CHECKLIST.ru.md)
+- [Static analysis and coverage (EN)](maintainers/STATIC_ANALYSIS.md) — maintainer checks and baseline procedure.
 - [Changelog](../CHANGELOG.md) and [GitHub Releases](https://github.com/undel-gh/HA-Laundry-Monitor/releases).
 - Versioned release notes: 0.1.10 [EN](releases/0.1.10.md) / [RU](releases/0.1.10.ru.md); 0.1.9 [EN](releases/0.1.9.md) / [RU](releases/0.1.9.ru.md); 0.1.8 [EN](releases/0.1.8.md) / [RU](releases/0.1.8.ru.md); 0.1.8-rc8 [EN](releases/0.1.8-rc8.md) / [RU](releases/0.1.8-rc8.ru.md).
 
@@ -58,6 +59,7 @@ Run from the repository root after staging new Markdown files. The check reads t
 
 - [Контрольный список релиза (RU)](maintainers/RELEASE_CHECKLIST.ru.md)
 - [Контрольный список релиза (EN)](maintainers/RELEASE_CHECKLIST.en.md) — нормативная версия.
+- [Статический анализ и покрытие (EN)](maintainers/STATIC_ANALYSIS.md) — проверки и воспроизводимый baseline.
 - [История изменений](../CHANGELOG.md) и [GitHub Releases](https://github.com/undel-gh/HA-Laundry-Monitor/releases).
 - Заметки о релизах: 0.1.10 [RU](releases/0.1.10.ru.md) / [EN](releases/0.1.10.md); 0.1.9 [RU](releases/0.1.9.ru.md) / [EN](releases/0.1.9.md); 0.1.8 [RU](releases/0.1.8.ru.md) / [EN](releases/0.1.8.md); 0.1.8-rc8 [RU](releases/0.1.8-rc8.ru.md) / [EN](releases/0.1.8-rc8.md).
 

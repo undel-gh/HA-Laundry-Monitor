@@ -1,0 +1,8 @@
+[run]
+branch = True
+source =
+    custom_components/laundry_monitor
+relative_files = True
+
+[report]
+show_missing = True

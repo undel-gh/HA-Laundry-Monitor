@@ -43,7 +43,43 @@ jobs:
         run: python -m pip install ruff==0.16.8 markdown-it-py==4.0.0
 
       - name: Check style without changing files
-        run: ruff check custom_components tests scripts --select E,W,F
+        run: ruff check custom_components tests scripts
+
+      - name: Inventory additional Ruff rules (advisory findings)
+        run: |
+          ruff_inventory() {
+              local status=0
+              ruff check "$@" || status=$?
+              case "$status" in
+                  0|1) return 0 ;;
+                  *) return "$status" ;;
+              esac
+          }
+
+          ruff --version
+          for scope in custom_components tests scripts; do
+            echo "::group::Ruff default selection — $scope"
+            ruff_inventory --isolated --target-version py314 --statistics "$scope" || exit $?
+            echo "::endgroup::"
+            for rules in E,W,F I UP SIM TRY; do
+              echo "::group::Ruff $rules — $scope"
+              ruff_inventory --select "$rules" --statistics "$scope" || exit $?
+              echo "::endgroup::"
+            done
+            echo "::group::Expanded Ruff diagnostics — $scope"
+            ruff_inventory --select I,UP,SIM,TRY --output-format concise "$scope" || exit $?
+            echo "::endgroup::"
+          done
+
+      - name: Inventory formatting differences (advisory findings)
+        run: |
+          status=0
+          ruff format --check custom_components tests scripts || status=$?
+          if [ "$status" -eq 1 ]; then
+            echo "::notice::Formatting differences remain; no files were changed."
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
 
       - name: Test documentation link checker
         run: python -m unittest discover -s scripts -p test_check_doc_links.py
@@ -162,7 +198,48 @@ jobs:
         run: python -m compileall -q custom_components tests
 
       - name: Full Core regression suite
+        if: matrix.check_name != 'minimum'
         run: python -m pytest -vv --tb=short
+
+      - name: Full Core regression suite with branch coverage (minimum)
+        if: matrix.check_name == 'minimum'
+        run: |
+          python -m coverage --version
+          python -c "from importlib.metadata import version; assert version('coverage') == '7.14.0'"
+          python -m coverage run --rcfile=.coveragerc -m pytest -vv --tb=short
+
+      - name: Report line and branch coverage (minimum)
+        if: matrix.check_name == 'minimum'
+        run: |
+          python -m coverage report --rcfile=.coveragerc
+          python -m coverage json --rcfile=.coveragerc -o "$RUNNER_TEMP/laundry-coverage.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(
+              (Path(os.environ["RUNNER_TEMP"]) / "laundry-coverage.json").read_text()
+          )
+          assert report["meta"]["branch_coverage"]
+          totals = report["totals"]
+          for label, covered, total in (
+              ("Line", totals["covered_lines"], totals["num_statements"]),
+              ("Branch", totals["covered_branches"], totals["num_branches"]),
+          ):
+              assert total > 0
+              print(f"{label} coverage: {covered}/{total} ({covered / total:.2%})")
+          print("Measured files:", len(report["files"]))
+          PY
+
+      - name: Evaluate mypy against minimum Core (advisory)
+        if: matrix.check_name == 'minimum'
+        continue-on-error: true
+        run: |
+          python -m pip install mypy==1.19.1
+          python -m pip check
+          python -m mypy --version
+          python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor
 
   tests:
     # Preserve the pre-existing required status "Tests" in branch protection.

@@ -1,0 +1,6 @@
+# Preserve the existing required rule families until the expanded baseline
+# has been reviewed. Additional families are inventoried separately in CI.
+target-version = "py314"
+
+[lint]
+select = ["E", "W", "F"]
