@@ -70,6 +70,9 @@ jobs:
             ruff_inventory --select I,UP,SIM,TRY --output-format concise "$scope" || exit $?
             echo "::endgroup::"
           done
+          echo "::group::TRY004 including explicit exceptions (advisory)"
+          ruff_inventory --select TRY004 --ignore-noqa --output-format concise custom_components tests scripts || exit $?
+          echo "::endgroup::"
 
       - name: Inventory formatting differences (advisory findings)
         run: |

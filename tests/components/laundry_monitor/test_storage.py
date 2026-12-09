@@ -728,6 +728,7 @@ def test_decode_rejects_propagated_conversion_overflow(
     assert result.invalid_fields == ("last_state_change",)
     assert RuntimeSnapshot.from_storage_dict(stored) is None
 
+
 @pytest.mark.parametrize("value", [True, False])
 @pytest.mark.parametrize(
     ("decoder", "safe_decoder"),
