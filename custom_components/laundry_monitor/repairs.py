@@ -21,9 +21,7 @@ from homeassistant.helpers.issue_registry import (
 from .const import CONF_POWER_SENSOR, DOMAIN
 from .source_units import normalized_power
 
-REQUIRED_SOURCE_KEYS: tuple[str, ...] = (
-    CONF_POWER_SENSOR,
-)
+REQUIRED_SOURCE_KEYS: tuple[str, ...] = (CONF_POWER_SENSOR,)
 
 ISSUE_TRANSLATION_KEY = "required_source_unavailable"
 
@@ -135,9 +133,7 @@ class LaundryMonitorRepairs:
             return
 
         display_entity_id = (
-            entity_id
-            if isinstance(entity_id, str) and entity_id
-            else source_key
+            entity_id if isinstance(entity_id, str) and entity_id else source_key
         )
 
         async_create_issue(
@@ -158,4 +154,3 @@ class LaundryMonitorRepairs:
                 "entity_id": display_entity_id,
             },
         )
-

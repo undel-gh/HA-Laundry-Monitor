@@ -90,9 +90,7 @@ REASON_DOOR_CLOSED: Final = "door_closed"
 REASON_DOOR_OPENED_BEFORE_START: Final = "door_opened_before_start"
 REASON_ARMING_TIMEOUT: Final = "arming_timeout"
 REASON_POWER_ABOVE_START_THRESHOLD: Final = "power_above_start_threshold"
-REASON_ACTIVITY_RESUMED_AFTER_FINAL_SPIN: Final = (
-    "activity_resumed_after_final_spin"
-)
+REASON_ACTIVITY_RESUMED_AFTER_FINAL_SPIN: Final = "activity_resumed_after_final_spin"
 REASON_FINAL_SPIN_CONFIRMED: Final = "final_spin_confirmed"
 REASON_FINISH_INACTIVITY_CONFIRMED: Final = "finish_inactivity_confirmed"
 REASON_FINISH_FALLBACK_CONFIRMED: Final = "finish_fallback_confirmed"
@@ -107,9 +105,7 @@ REASON_STATE_RECOVERY_FALLBACK: Final = "state_recovery_fallback"
 EVENT_CYCLE_STARTED: Final = f"{DOMAIN}.cycle_started"
 EVENT_FINAL_SPIN_DETECTED: Final = f"{DOMAIN}.final_spin_detected"
 EVENT_CYCLE_FINISHED: Final = f"{DOMAIN}.cycle_finished"
-EVENT_DOOR_OPENED_AFTER_FINISH: Final = (
-    f"{DOMAIN}.door_opened_after_finish"
-)
+EVENT_DOOR_OPENED_AFTER_FINISH: Final = f"{DOMAIN}.door_opened_after_finish"
 EVENT_MACHINE_UNLOADED: Final = f"{DOMAIN}.machine_unloaded"
 EVENT_LEAK_DETECTED: Final = f"{DOMAIN}.leak_detected"
 EVENT_STATE_CHANGED: Final = f"{DOMAIN}.state_changed"

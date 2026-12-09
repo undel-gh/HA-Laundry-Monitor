@@ -74,9 +74,7 @@ async def _setup_entry(
     return entry
 
 
-def _diagnostic_state(
-    hass: HomeAssistant, entry: MockConfigEntry, key: str
-):
+def _diagnostic_state(hass: HomeAssistant, entry: MockConfigEntry, key: str):
     """Inspect a debug sensor value even when HA registry disables it."""
     entity_id = er.async_get(hass).async_get_entity_id(
         "sensor", DOMAIN, f"{entry.entry_id}_{key}"
@@ -93,9 +91,7 @@ def _diagnostic_state(
     value = sensor.native_value
     return SimpleNamespace(
         state="unknown" if value is None else str(value),
-        attributes={
-            ATTR_UNIT_OF_MEASUREMENT: sensor.native_unit_of_measurement
-        },
+        attributes={ATTR_UNIT_OF_MEASUREMENT: sensor.native_unit_of_measurement},
     )
 
 
@@ -169,10 +165,7 @@ async def test_current_is_normalized_to_amperes(
     assert runtime.current == pytest.approx(expected)
     state = _diagnostic_state(hass, entry, "current")
     assert float(state.state) == pytest.approx(expected)
-    assert (
-        state.attributes[ATTR_UNIT_OF_MEASUREMENT]
-        == UnitOfElectricCurrent.AMPERE
-    )
+    assert state.attributes[ATTR_UNIT_OF_MEASUREMENT] == UnitOfElectricCurrent.AMPERE
     assert runtime.current_activity_detected is (expected >= 0.1)
     assert runtime.activity_detector.start_candidate is False
     assert runtime.cycle_state is LaundryCycleState.IDLE
@@ -246,10 +239,7 @@ async def test_opted_in_power_mirror_publishes_normalized_state(
     converted = hass.states.get(entity_id)
     assert converted is not None
     assert float(converted.state) == pytest.approx(120.0)
-    assert (
-        converted.attributes[ATTR_UNIT_OF_MEASUREMENT]
-        == UnitOfPower.WATT
-    )
+    assert converted.attributes[ATTR_UNIT_OF_MEASUREMENT] == UnitOfPower.WATT
 
     _set_measurement(hass, _POWER_ENTITY, "45", "V")
     await hass.async_block_till_done()

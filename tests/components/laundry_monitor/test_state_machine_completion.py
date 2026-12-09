@@ -72,9 +72,7 @@ async def _async_setup_entry(
             "binary_sensor.washing_machine_vibration",
             STATE_OFF,
         )
-        data[CONF_VIBRATION_SENSOR] = (
-            "binary_sensor.washing_machine_vibration"
-        )
+        data[CONF_VIBRATION_SENSOR] = "binary_sensor.washing_machine_vibration"
 
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -116,10 +114,7 @@ async def test_finished_auto_resets_when_tracking_disabled(
     await hass.async_block_till_done()
 
     assert runtime.cycle_state is LaundryCycleState.IDLE
-    assert (
-        runtime.last_transition_reason
-        == REASON_FINISHED_RETENTION_EXPIRED
-    )
+    assert runtime.last_transition_reason == REASON_FINISHED_RETENTION_EXPIRED
     assert runtime.laundry_present is False
 
 
@@ -265,10 +260,7 @@ async def test_running_finishes_without_vibration_sensor(
     await hass.async_block_till_done()
 
     assert runtime.cycle_state is LaundryCycleState.FINISHED
-    assert (
-        runtime.last_transition_reason
-        == REASON_FINISH_FALLBACK_CONFIRMED
-    )
+    assert runtime.last_transition_reason == REASON_FINISH_FALLBACK_CONFIRMED
 
 
 async def test_arming_timeout_returns_to_idle(
@@ -327,10 +319,7 @@ async def test_power_unavailable_enters_error_and_recovers(
     await hass.async_block_till_done()
 
     assert runtime.cycle_state is LaundryCycleState.ERROR
-    assert (
-        runtime.last_transition_reason
-        == REASON_POWER_SENSOR_UNAVAILABLE
-    )
+    assert runtime.last_transition_reason == REASON_POWER_SENSOR_UNAVAILABLE
 
     hass.states.async_set("sensor.washing_machine_power", "0.25")
     await hass.async_block_till_done()
@@ -401,7 +390,4 @@ async def test_existing_high_power_is_evaluated_on_setup(
     await hass.async_block_till_done()
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
-    assert (
-        runtime.last_transition_reason
-        == REASON_POWER_ABOVE_START_THRESHOLD
-    )
+    assert runtime.last_transition_reason == REASON_POWER_ABOVE_START_THRESHOLD

@@ -31,21 +31,20 @@ class LaundryMonitorBinarySensorDescription(BinarySensorEntityDescription):
     value_fn: Callable[[LaundryMonitorRuntime], bool | None]
 
 
-BINARY_SENSOR_DESCRIPTIONS: tuple[
-    LaundryMonitorBinarySensorDescription, ...
-] = (
+BINARY_SENSOR_DESCRIPTIONS: tuple[LaundryMonitorBinarySensorDescription, ...] = (
     LaundryMonitorBinarySensorDescription(
         key="running",
         translation_key="running",
         device_class=BinarySensorDeviceClass.RUNNING,
-        value_fn=lambda runtime: runtime.cycle_state
-        in (LaundryCycleState.RUNNING, LaundryCycleState.FINAL_SPIN),
+        value_fn=lambda runtime: (
+            runtime.cycle_state
+            in (LaundryCycleState.RUNNING, LaundryCycleState.FINAL_SPIN)
+        ),
     ),
     LaundryMonitorBinarySensorDescription(
         key="finished",
         translation_key="finished",
-        value_fn=lambda runtime: runtime.cycle_state
-        is LaundryCycleState.FINISHED,
+        value_fn=lambda runtime: runtime.cycle_state is LaundryCycleState.FINISHED,
     ),
     LaundryMonitorBinarySensorDescription(
         key="final_spin_detected",
@@ -103,9 +102,7 @@ async def async_setup_entry(
                     translation_key="current_activity_detected",
                     entity_registry_enabled_default=False,
                     entity_category=EntityCategory.DIAGNOSTIC,
-                    value_fn=lambda runtime: (
-                        runtime.current_activity_detected
-                    ),
+                    value_fn=lambda runtime: runtime.current_activity_detected,
                 ),
             )
         )

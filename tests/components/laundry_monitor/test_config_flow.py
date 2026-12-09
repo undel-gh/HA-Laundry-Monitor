@@ -118,10 +118,7 @@ async def test_only_power_sensor_is_required_in_schema(
         context={"source": config_entries.SOURCE_USER},
     )
 
-    markers = {
-        marker.schema: marker
-        for marker in result["data_schema"].schema
-    }
+    markers = {marker.schema: marker for marker in result["data_schema"].schema}
 
     assert isinstance(markers[CONF_POWER_SENSOR], vol.Required)
     assert isinstance(markers[CONF_CURRENT_SENSOR], vol.Optional)

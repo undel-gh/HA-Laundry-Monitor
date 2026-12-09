@@ -57,9 +57,7 @@ async def _setup_final_spin_entry(
         CONF_NAME: "Washing Machine",
         CONF_POWER_SENSOR: "sensor.washing_machine_power",
         CONF_DOOR_SENSOR: "binary_sensor.washing_machine_door",
-        CONF_VIBRATION_SENSOR: (
-            "binary_sensor.washing_machine_vibration"
-        ),
+        CONF_VIBRATION_SENSOR: ("binary_sensor.washing_machine_vibration"),
         CONF_TRACK_LAUNDRY: True,
     }
     if with_current:
@@ -71,14 +69,8 @@ async def _setup_final_spin_entry(
         data=data,
         options={
             CONF_FINISH_CONFIRMATION: confirmation_seconds,
-            CONF_RUNNING_FINISH_CONFIRMATION: (
-                running_confirmation_seconds
-            ),
-            **(
-                {CONF_CURRENT_ACTIVITY_THRESHOLD: 0.1}
-                if with_current
-                else {}
-            ),
+            CONF_RUNNING_FINISH_CONFIRMATION: (running_confirmation_seconds),
+            **({CONF_CURRENT_ACTIVITY_THRESHOLD: 0.1} if with_current else {}),
         },
     )
     entry.add_to_hass(hass)
@@ -125,10 +117,7 @@ async def test_quiet_period_transitions_to_finished(
     await hass.async_block_till_done()
 
     assert runtime.cycle_state is LaundryCycleState.FINISHED
-    assert (
-        runtime.last_transition_reason
-        == REASON_FINISH_INACTIVITY_CONFIRMED
-    )
+    assert runtime.last_transition_reason == REASON_FINISH_INACTIVITY_CONFIRMED
     assert runtime.laundry_present is True
 
 
@@ -222,10 +211,7 @@ async def test_running_uses_longer_fallback_timeout(
     async_fire_time_changed(hass, now + timedelta(seconds=61))
     await hass.async_block_till_done()
     assert runtime.cycle_state is LaundryCycleState.FINISHED
-    assert (
-        runtime.last_transition_reason
-        == REASON_FINISH_FALLBACK_CONFIRMED
-    )
+    assert runtime.last_transition_reason == REASON_FINISH_FALLBACK_CONFIRMED
 
 
 async def test_current_activity_keeps_terminal_phase(
@@ -263,7 +249,7 @@ async def test_terminal_activity_resets_finish_confirmation(
     hass.states.async_set(
         "binary_sensor.washing_machine_vibration",
         STATE_OFF,
-     )
+    )
     await hass.async_block_till_done()
     assert runtime.cycle_state is LaundryCycleState.FINAL_SPIN
     assert runtime.finish_deadline is not None

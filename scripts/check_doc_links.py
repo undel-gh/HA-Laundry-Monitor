@@ -35,9 +35,7 @@ def heading_slug(text: str) -> str:
     return "".join(
         "-" if char.isspace() else char
         for char in text.strip().lower()
-        if char in "-_"
-        or char.isspace()
-        or unicodedata.category(char)[0] not in "CPS"
+        if char in "-_" or char.isspace() or unicodedata.category(char)[0] not in "CPS"
     )
 
 
@@ -60,9 +58,7 @@ class HtmlReferences(HTMLParser):
         self.document = document
         self.line = line
 
-    def handle_starttag(
-        self, tag: str, attrs: list[tuple[str, str | None]]
-    ) -> None:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
         if anchor := attributes.get("id"):
             self.document.anchors.add(anchor)
@@ -91,9 +87,7 @@ def collect_links(token: Token, document: Document, line: int) -> None:
 
 def parse_document(source: str) -> Document:
     """Return heading anchors and link destinations from parsed Markdown."""
-    parser = MarkdownIt("commonmark", {"html": True}).enable(
-        ["table", "strikethrough"]
-    )
+    parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
     tokens = parser.parse(source)
     document = Document(set(), [])
     heading_ids: set[str] = set()
@@ -111,9 +105,7 @@ def parse_document(source: str) -> Document:
     return document
 
 
-def check_links(
-    root: Path, files: list[Path]
-) -> tuple[list[str], int, int]:
+def check_links(root: Path, files: list[Path]) -> tuple[list[str], int, int]:
     """Check repository-local links; return errors, local and external counts."""
     root = root.resolve()
     documents: dict[Path, Document] = {}
@@ -174,10 +166,7 @@ def check_links(
                 target.suffix.lower() == ".md"
                 and fragment not in document_at(target).anchors
             ):
-                errors.append(
-                    f"{location}: missing heading/anchor: "
-                    f"{link.destination}"
-                )
+                errors.append(f"{location}: missing heading/anchor: {link.destination}")
 
     return errors, local_count, external_count
 
@@ -185,9 +174,7 @@ def check_links(
 def main() -> int:
     """Scan Git-tracked Markdown in the checked-out repository."""
     root = Path(__file__).resolve().parents[1]
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "*.md"], cwd=root
-    )
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "*.md"], cwd=root)
     files = sorted(Path(os.fsdecode(p)) for p in tracked.split(b"\0") if p)
     errors, local, external = check_links(root, files)
     for error in errors:

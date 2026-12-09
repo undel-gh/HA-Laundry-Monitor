@@ -99,12 +99,9 @@ class RuntimeSnapshot:
             "heating_power_threshold_w": self.heating_power_threshold_w,
             "heating_confirmation_seconds": self.heating_confirmation_seconds,
             "heating_observation_seconds": self.heating_observation_seconds,
-            "heating_max_source_age_seconds": (
-                self.heating_max_source_age_seconds
-            ),
+            "heating_max_source_age_seconds": (self.heating_max_source_age_seconds),
             "spin_evidence_timestamps": [
-                timestamp.isoformat()
-                for timestamp in self.spin_evidence_timestamps
+                timestamp.isoformat() for timestamp in self.spin_evidence_timestamps
             ],
         }
 
@@ -141,7 +138,7 @@ class RuntimeSnapshot:
             raw = data.get(key)
             try:
                 value = decoder(raw)
-            except (TypeError, ValueError, OverflowError):
+            except TypeError, ValueError, OverflowError:
                 invalid.add(key)
                 raise
             if value is None and (raw is not None or required):
@@ -157,7 +154,7 @@ class RuntimeSnapshot:
 
         try:
             cycle_state = LaundryCycleState(data["cycle_state"])
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             invalid.add("cycle_state")
             cycle_state = None
         reason = data.get("last_transition_reason")
@@ -176,13 +173,10 @@ class RuntimeSnapshot:
             cycle_started_at = optional(
                 "cycle_started_at",
                 _optional_aware_datetime,
-                required=cycle_state in {
-                    LaundryCycleState.RUNNING, LaundryCycleState.FINAL_SPIN
-                },
+                required=cycle_state
+                in {LaundryCycleState.RUNNING, LaundryCycleState.FINAL_SPIN},
             )
-            last_unloaded_at = optional(
-                "last_unloaded_at", _optional_aware_datetime
-            )
+            last_unloaded_at = optional("last_unloaded_at", _optional_aware_datetime)
             cycle_energy_start = optional(
                 "cycle_energy_start", _safe_optional_finite_float
             )
@@ -202,7 +196,7 @@ class RuntimeSnapshot:
                 "heating_detected_at", _optional_aware_datetime
             )
             heating_not_seen = flag("heating_not_seen")
-        except (TypeError, ValueError, OverflowError):
+        except TypeError, ValueError, OverflowError:
             # Preserve whole-snapshot rejection when a decoder raises
             # rather than returning None, including conversion overflow.
             return SnapshotReadResult(None, tuple(sorted(invalid)))
@@ -234,9 +228,7 @@ class RuntimeSnapshot:
             "heating_max_source_age_seconds", _safe_optional_positive_int
         )
         raw_evidence = data.get("spin_evidence_timestamps")
-        spin_evidence_timestamps = _aware_datetime_tuple_discard_invalid(
-            raw_evidence
-        )
+        spin_evidence_timestamps = _aware_datetime_tuple_discard_invalid(raw_evidence)
         if raw_evidence is not None and (
             not isinstance(raw_evidence, list)
             or len(spin_evidence_timestamps) != len(raw_evidence)
@@ -325,7 +317,7 @@ def _safe_optional_positive_int(value: Any) -> int | None:
     """Return a positive integer, degrading corrupt optional data to None."""
     try:
         return _optional_positive_int(value)
-    except (TypeError, ValueError, OverflowError):
+    except TypeError, ValueError, OverflowError:
         return None
 
 
@@ -333,7 +325,7 @@ def _safe_optional_finite_float(value: Any) -> float | None:
     """Return a finite float, degrading corrupt optional data to None."""
     try:
         return _optional_finite_float(value)
-    except (TypeError, ValueError, OverflowError):
+    except TypeError, ValueError, OverflowError:
         return None
 
 
@@ -357,7 +349,7 @@ def _aware_datetime_tuple_discard_invalid(value: Any) -> tuple[datetime, ...]:
     for item in value:
         try:
             timestamp = _optional_aware_datetime(item)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             # HA can raise for a well-formed but impossible calendar date.
             # Discard that optional edge just like other unusable evidence.
             continue
@@ -386,9 +378,7 @@ class LaundryStateStore:
         stored = await self._store.async_load()
         # Store handles unreadable JSON and I/O errors itself. Only report
         # a non-null, successfully loaded but malformed application payload.
-        if not self._loaded and stored is not None and not isinstance(
-            stored, dict
-        ):
+        if not self._loaded and stored is not None and not isinstance(stored, dict):
             _LOGGER.warning(
                 "Runtime snapshot store rejected: invalid top-level payload; "
                 "no stored cycles restored"
@@ -400,9 +390,7 @@ class LaundryStateStore:
         """Return a validated snapshot without per-entry recovery logging."""
         return (await self.async_get_for_recovery(entry_id)).snapshot
 
-    async def async_get_for_recovery(
-        self, entry_id: str
-    ) -> SnapshotReadResult:
+    async def async_get_for_recovery(self, entry_id: str) -> SnapshotReadResult:
         """Return a decoded snapshot and corruption evidence for recovery."""
         await self.async_load()
         if entry_id not in self._data:
@@ -458,9 +446,8 @@ def select_recovery_state(
     if state is LaundryCycleState.ARMED:
         if door_open is not False:
             return LaundryCycleState.IDLE
-        if (
-            arming_timeout_seconds is not None
-            and age >= timedelta(seconds=arming_timeout_seconds)
+        if arming_timeout_seconds is not None and age >= timedelta(
+            seconds=arming_timeout_seconds
         ):
             return LaundryCycleState.IDLE
         return LaundryCycleState.ARMED
@@ -475,10 +462,8 @@ def select_recovery_state(
         if snapshot.cycle_started_at is None:
             return LaundryCycleState.IDLE
 
-        if (
-            max_active_snapshot_age_seconds is not None
-            and age
-            >= timedelta(seconds=max_active_snapshot_age_seconds)
+        if max_active_snapshot_age_seconds is not None and age >= timedelta(
+            seconds=max_active_snapshot_age_seconds
         ):
             return LaundryCycleState.IDLE
 
@@ -499,10 +484,6 @@ def select_recovery_state(
         return LaundryCycleState.IDLE
 
     if state is LaundryCycleState.ERROR:
-        return (
-            LaundryCycleState.IDLE
-            if power_available
-            else LaundryCycleState.ERROR
-        )
+        return LaundryCycleState.IDLE if power_available else LaundryCycleState.ERROR
 
     return LaundryCycleState.IDLE

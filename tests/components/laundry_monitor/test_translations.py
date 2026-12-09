@@ -9,9 +9,7 @@ from typing import Any
 import pytest
 
 COMPONENT_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "custom_components"
-    / "laundry_monitor"
+    Path(__file__).resolve().parents[3] / "custom_components" / "laundry_monitor"
 )
 TRANSLATIONS_DIR = COMPONENT_DIR / "translations"
 REFERENCE_LANGUAGE = "en"
@@ -95,12 +93,10 @@ def test_translation_keys_match_english(language: str) -> None:
     unexpected = translated_paths - english_paths
 
     assert not missing, (
-        f"{language}.json is missing translation keys: "
-        f"{sorted(missing)}"
+        f"{language}.json is missing translation keys: {sorted(missing)}"
     )
     assert not unexpected, (
-        f"{language}.json contains unexpected translation keys: "
-        f"{sorted(unexpected)}"
+        f"{language}.json contains unexpected translation keys: {sorted(unexpected)}"
     )
 
 
@@ -113,12 +109,9 @@ def test_translation_leaf_values_are_non_empty_strings(
 
     for value in _leaf_values(translation):
         assert isinstance(value, str), (
-            f"{language}.json contains a non-string translation value: "
-            f"{value!r}"
+            f"{language}.json contains a non-string translation value: {value!r}"
         )
-        assert value.strip(), (
-            f"{language}.json contains an empty translation string"
-        )
+        assert value.strip(), f"{language}.json contains an empty translation string"
 
 
 @pytest.mark.parametrize("language", _translation_languages())

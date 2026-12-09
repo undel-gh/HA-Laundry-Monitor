@@ -77,11 +77,16 @@ def _cli_args(
     notes_file = tmp_path / "notes.md"
     notes_file.write_text(notes, encoding="utf-8")
     return [
-        "--tag", tag,
-        "--prerelease", prerelease,
-        "--manifest", str(manifest_file),
-        "--changelog", str(changelog_file),
-        "--notes-file", str(notes_file),
+        "--tag",
+        tag,
+        "--prerelease",
+        prerelease,
+        "--manifest",
+        str(manifest_file),
+        "--changelog",
+        str(changelog_file),
+        "--notes-file",
+        str(notes_file),
     ]
 
 
@@ -141,9 +146,7 @@ def test_main_handles_invalid_or_missing_manifest_version(
 ) -> None:
     """Malformed JSON and missing version fail gracefully, not with a traceback."""
     argv = _cli_args(tmp_path)
-    (tmp_path / "manifest.json").write_text(
-        invalid_content, encoding="utf-8"
-    )
+    (tmp_path / "manifest.json").write_text(invalid_content, encoding="utf-8")
     assert main(argv) == 1
     assert "Release preflight failed to load metadata" in capsys.readouterr().out
 

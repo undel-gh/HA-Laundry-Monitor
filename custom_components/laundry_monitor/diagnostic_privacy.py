@@ -65,8 +65,17 @@ _UNITS = (
     | {"V", "mV", "kV", "VA", "kVA", "var", "kvar", "kw", "µA"}
 )
 _DEVICE_CLASSES = {
-    "power", "current", "energy", "door", "vibration", "moisture", "outlet",
-    "voltage", "apparent_power", "reactive_power", "switch",
+    "power",
+    "current",
+    "energy",
+    "door",
+    "vibration",
+    "moisture",
+    "outlet",
+    "voltage",
+    "apparent_power",
+    "reactive_power",
+    "switch",
 }
 _STATE_CLASSES = {"measurement", "total", "total_increasing"}
 _REASONS = {
@@ -87,9 +96,7 @@ _REASONS = {
     c.REASON_STATE_RECOVERY_FALLBACK,
 }
 _STATES = {state.value for state in c.LaundryCycleState}
-_NUMERIC_TEXT = re.compile(
-    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
-)
+_NUMERIC_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 def _allowed(value: Any, allowed: set[str]) -> str | None:
@@ -137,7 +144,7 @@ def _safe_number(value: Any) -> int | float | str | None:
     try:
         if isfinite(float(value)):
             return value
-    except (ValueError, OverflowError):
+    except ValueError, OverflowError:
         pass
     return REDACTED
 
@@ -154,8 +161,15 @@ def safe_source_state(value: str, *, numeric: bool) -> str:
     if numeric:
         # Even overflow/non-finite numeric reports help explain rejection.
         if _NUMERIC_TEXT.fullmatch(value) or value.lower() in {
-            "nan", "+nan", "-nan", "inf", "+inf", "-inf",
-            "infinity", "+infinity", "-infinity",
+            "nan",
+            "+nan",
+            "-nan",
+            "inf",
+            "+inf",
+            "-inf",
+            "infinity",
+            "+infinity",
+            "-infinity",
         }:
             return value
     elif value in {"on", "off"}:
@@ -214,18 +228,14 @@ class SourceAliases:
 
     def project(self, config: Mapping[str, Any]) -> dict[str, Any]:
         """Project recognized configuration keys without copying extras."""
-        result = {
-            key: self.get(config[key]) for key in _SOURCE_KEYS if key in config
-        }
+        result = {key: self.get(config[key]) for key in _SOURCE_KEYS if key in config}
         if CONF_NAME in config:
             result[CONF_NAME] = private_label(config[CONF_NAME])
         result.update(
-            (key, _safe_bool(config[key]))
-            for key in _BOOLEAN_KEYS if key in config
+            (key, _safe_bool(config[key])) for key in _BOOLEAN_KEYS if key in config
         )
         result.update(
-            (key, _safe_number(config[key]))
-            for key in _NUMBER_KEYS if key in config
+            (key, _safe_number(config[key])) for key in _NUMBER_KEYS if key in config
         )
         return result
 
@@ -239,7 +249,7 @@ def _safe_timestamp(value: Any) -> str | None:
             timestamp = datetime.fromisoformat(value)
             if timestamp.utcoffset() is not None:
                 return timestamp.isoformat()
-        except (ValueError, OverflowError):
+        except ValueError, OverflowError:
             pass
     return REDACTED
 
@@ -248,24 +258,30 @@ def safe_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     """Project the current storage schema, excluding unknown future keys."""
     result = {
         "cycle_state": _allowed(snapshot.get("cycle_state"), _STATES),
-        "last_transition_reason": safe_reason(
-            snapshot.get("last_transition_reason")
-        ),
+        "last_transition_reason": safe_reason(snapshot.get("last_transition_reason")),
     }
     for key in (
-        "last_state_change", "cycle_started_at", "last_unloaded_at",
+        "last_state_change",
+        "cycle_started_at",
+        "last_unloaded_at",
         "heating_detected_at",
     ):
         result[key] = _safe_timestamp(snapshot.get(key))
     for key in (
-        "laundry_present", "final_spin_detected", "heating_detected",
+        "laundry_present",
+        "final_spin_detected",
+        "heating_detected",
         "heating_not_seen",
     ):
         result[key] = _safe_bool(snapshot.get(key))
     for key in (
-        "cycle_energy_start", "last_cycle_duration", "last_cycle_energy",
-        "heating_detector_version", "heating_power_threshold_w",
-        "heating_confirmation_seconds", "heating_observation_seconds",
+        "cycle_energy_start",
+        "last_cycle_duration",
+        "last_cycle_energy",
+        "heating_detector_version",
+        "heating_power_threshold_w",
+        "heating_confirmation_seconds",
+        "heating_observation_seconds",
         "heating_max_source_age_seconds",
     ):
         result[key] = _safe_number(snapshot.get(key))

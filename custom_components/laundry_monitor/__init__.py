@@ -75,4 +75,3 @@ async def async_remove_entry(
     """Remove persisted data for a deleted config entry."""
     store = _get_state_store(hass)
     await store.async_remove(entry.entry_id)
-

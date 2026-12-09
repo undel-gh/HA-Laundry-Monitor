@@ -181,21 +181,24 @@ SENSOR_DESCRIPTIONS: tuple[LaundryMonitorSensorDescription, ...] = (
         value_fn=lambda runtime: runtime.spin_electrical_candidate_since,
     ),
     LaundryMonitorSensorDescription(
-        key="finish_quiet_since", translation_key="finish_quiet_since",
+        key="finish_quiet_since",
+        translation_key="finish_quiet_since",
         entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda runtime: runtime.finish_quiet_since,
     ),
     LaundryMonitorSensorDescription(
-        key="finish_deadline", translation_key="finish_deadline",
+        key="finish_deadline",
+        translation_key="finish_deadline",
         entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda runtime: runtime.finish_deadline,
     ),
     LaundryMonitorSensorDescription(
-        key="finish_remaining", translation_key="finish_remaining",
+        key="finish_remaining",
+        translation_key="finish_remaining",
         entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfTime.SECONDS,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -215,9 +218,7 @@ SENSOR_DESCRIPTIONS: tuple[LaundryMonitorSensorDescription, ...] = (
     ),
 )
 
-CURRENT_SENSOR_DESCRIPTIONS: tuple[
-    LaundryMonitorSensorDescription, ...
-] = (
+CURRENT_SENSOR_DESCRIPTIONS: tuple[LaundryMonitorSensorDescription, ...] = (
     LaundryMonitorSensorDescription(
         key="current",
         translation_key="current",
@@ -249,9 +250,7 @@ CURRENT_SENSOR_DESCRIPTIONS: tuple[
 )
 
 
-ENERGY_SENSOR_DESCRIPTIONS: tuple[
-    LaundryMonitorSensorDescription, ...
-] = (
+ENERGY_SENSOR_DESCRIPTIONS: tuple[LaundryMonitorSensorDescription, ...] = (
     LaundryMonitorSensorDescription(
         key="last_cycle_energy",
         translation_key="last_cycle_energy",
@@ -262,9 +261,7 @@ ENERGY_SENSOR_DESCRIPTIONS: tuple[
     ),
 )
 
-TRACKING_SENSOR_DESCRIPTIONS: tuple[
-    LaundryMonitorSensorDescription, ...
-] = (
+TRACKING_SENSOR_DESCRIPTIONS: tuple[LaundryMonitorSensorDescription, ...] = (
     LaundryMonitorSensorDescription(
         key="last_unloaded_at",
         translation_key="last_unloaded_at",
@@ -290,8 +287,7 @@ async def async_setup_entry(
         descriptions += TRACKING_SENSOR_DESCRIPTIONS
 
     async_add_entities(
-        LaundryMonitorSensor(runtime, description)
-        for description in descriptions
+        LaundryMonitorSensor(runtime, description) for description in descriptions
     )
 
 

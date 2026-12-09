@@ -64,31 +64,23 @@ class ActivityDetector:
         self.power_activity_detected = (
             power is not None and power >= self.activity_threshold
         )
-        self.start_candidate = (
-            power is not None and power >= self.start_threshold
-        )
+        self.start_candidate = power is not None and power >= self.start_threshold
 
         if self.current_activity_threshold is None or current is None:
             self.current_activity_detected = None
         else:
-            self.current_activity_detected = (
-                current >= self.current_activity_threshold
-            )
+            self.current_activity_detected = current >= self.current_activity_threshold
 
-        if power_updated and (
-            self.power_activity_detected or old_power_activity
-        ):
+        if power_updated and (self.power_activity_detected or old_power_activity):
             self.last_power_activity = timestamp
 
         if current_updated and (
-            self.current_activity_detected is True
-            or old_current_activity is True
+            self.current_activity_detected is True or old_current_activity is True
         ):
             self.last_current_activity = timestamp
 
         self.activity_detected = (
-            self.power_activity_detected
-            or self.current_activity_detected is True
+            self.power_activity_detected or self.current_activity_detected is True
         )
         source_activity_times = (
             timestamp_value

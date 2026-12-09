@@ -18,7 +18,8 @@ def _snapshot(state: LaundryCycleState) -> RuntimeSnapshot:
         last_transition_reason="test",
         last_state_change=datetime(2026, 7, 14, 12, 0, tzinfo=UTC),
         cycle_started_at=datetime(2026, 7, 14, 11, 0, tzinfo=UTC),
-        laundry_present=state in {
+        laundry_present=state
+        in {
             LaundryCycleState.RUNNING,
             LaundryCycleState.FINAL_SPIN,
             LaundryCycleState.FINISHED,
@@ -27,7 +28,6 @@ def _snapshot(state: LaundryCycleState) -> RuntimeSnapshot:
 
 
 @pytest.mark.parametrize("state", list(LaundryCycleState))
-
 def _state_test_id(state: LaundryCycleState) -> str:
     """Return a CI-safe parameter ID."""
     if state is LaundryCycleState.ERROR:
@@ -47,11 +47,10 @@ def test_snapshot_round_trip(
     """Test serialization of every public state."""
     snapshot = _snapshot(state)
 
-    restored = RuntimeSnapshot.from_storage_dict(
-        snapshot.as_storage_dict()
-    )
+    restored = RuntimeSnapshot.from_storage_dict(snapshot.as_storage_dict())
 
     assert restored == snapshot
+
 
 @pytest.mark.parametrize(
     "invalid",
@@ -67,29 +66,35 @@ def test_snapshot_round_trip(
         },
     ],
 )
-
 def test_invalid_snapshot_is_ignored(
     invalid: dict[str, object],
 ) -> None:
     """Test corrupt storage cannot break integration setup."""
     assert RuntimeSnapshot.from_storage_dict(invalid) is None
 
+
 def test_armed_recovery_requires_closed_door() -> None:
     snapshot = _snapshot(LaundryCycleState.ARMED)
 
-    assert select_recovery_state(
-        snapshot,
-        door_open=False,
-        activity_detected=False,
-        vibration_active=False,
-    ) is LaundryCycleState.ARMED
+    assert (
+        select_recovery_state(
+            snapshot,
+            door_open=False,
+            activity_detected=False,
+            vibration_active=False,
+        )
+        is LaundryCycleState.ARMED
+    )
 
-    assert select_recovery_state(
-        snapshot,
-        door_open=True,
-        activity_detected=False,
-        vibration_active=False,
-    ) is LaundryCycleState.IDLE
+    assert (
+        select_recovery_state(
+            snapshot,
+            door_open=True,
+            activity_detected=False,
+            vibration_active=False,
+        )
+        is LaundryCycleState.IDLE
+    )
 
 
 @pytest.mark.parametrize(
@@ -169,9 +174,8 @@ def test_heating_detected_round_trip() -> None:
         heating_detected_at=detected_at,
     )
 
-    assert RuntimeSnapshot.from_storage_dict(
-        snapshot.as_storage_dict()
-    ) == snapshot
+    assert RuntimeSnapshot.from_storage_dict(snapshot.as_storage_dict()) == snapshot
+
 
 def test_not_seen_fingerprint_and_spin_evidence_round_trip() -> None:
     """Persist safe NOT_SEEN proof and the live vibration window."""
@@ -194,9 +198,7 @@ def test_not_seen_fingerprint_and_spin_evidence_round_trip() -> None:
         ),
     )
 
-    assert RuntimeSnapshot.from_storage_dict(
-        snapshot.as_storage_dict()
-    ) == snapshot
+    assert RuntimeSnapshot.from_storage_dict(snapshot.as_storage_dict()) == snapshot
 
 
 def test_not_seen_without_complete_fingerprint_fails_closed() -> None:
@@ -234,9 +236,7 @@ def test_invalid_spin_evidence_timestamps_are_discarded_locally() -> None:
     assert restored.cycle_state is LaundryCycleState.RUNNING
     assert restored.laundry_present is True
     assert restored.last_cycle_duration == 1234.0
-    assert restored.spin_evidence_timestamps == (
-        now - timedelta(seconds=60),
-    )
+    assert restored.spin_evidence_timestamps == (now - timedelta(seconds=60),)
 
 
 def test_corrupt_heating_fingerprint_only_drops_not_seen_proof() -> None:
@@ -305,11 +305,10 @@ def test_last_unloaded_at_round_trip() -> None:
         last_unloaded_at=unloaded_at,
     )
 
-    restored = RuntimeSnapshot.from_storage_dict(
-        snapshot.as_storage_dict()
-    )
+    restored = RuntimeSnapshot.from_storage_dict(snapshot.as_storage_dict())
 
     assert restored == snapshot
+
 
 @pytest.mark.parametrize(
     "invalid_time",
@@ -338,17 +337,21 @@ def test_required_last_state_change_must_be_aware(
     assert restored.last_cycle_duration == 2400.0
     assert restored.last_cycle_energy == 0.81
     assert restored.last_cycle_energy_unit == "kWh"
-    assert select_recovery_state(
-        restored,
-        door_open=False,
-        activity_detected=True,
-        vibration_active=True,
-        now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
-        power_available=True,
-    ) is LaundryCycleState.IDLE
-    assert RuntimeSnapshot.from_storage_dict(
-        restored.as_storage_dict()
-    ).last_state_change is None
+    assert (
+        select_recovery_state(
+            restored,
+            door_open=False,
+            activity_detected=True,
+            vibration_active=True,
+            now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
+            power_available=True,
+        )
+        is LaundryCycleState.IDLE
+    )
+    assert (
+        RuntimeSnapshot.from_storage_dict(restored.as_storage_dict()).last_state_change
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -379,14 +382,17 @@ def test_invalid_cycle_start_drops_only_active_recovery(
     assert restored.cycle_started_at is None
     assert restored.laundry_present is True
     assert restored.last_cycle_duration == 2400.0
-    assert select_recovery_state(
-        restored,
-        door_open=False,
-        activity_detected=False,
-        vibration_active=False,
-        now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
-        max_active_snapshot_age_seconds=86400,
-    ) is LaundryCycleState.IDLE
+    assert (
+        select_recovery_state(
+            restored,
+            door_open=False,
+            activity_detected=False,
+            vibration_active=False,
+            now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
+            max_active_snapshot_age_seconds=86400,
+        )
+        is LaundryCycleState.IDLE
+    )
 
 
 def test_invalid_cycle_start_does_not_discard_completed_statistics() -> None:
@@ -460,14 +466,17 @@ def test_missing_transition_time_forces_idle_even_for_nonactive_states(
     assert restored is not None
     assert restored.last_state_change is None
     assert restored.last_cycle_duration == 1234.0
-    assert select_recovery_state(
-        restored,
-        door_open=False,
-        activity_detected=True,
-        vibration_active=True,
-        now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
-        power_available=False,
-    ) is LaundryCycleState.IDLE
+    assert (
+        select_recovery_state(
+            restored,
+            door_open=False,
+            activity_detected=True,
+            vibration_active=True,
+            now=datetime(2026, 7, 14, 12, 1, tzinfo=UTC),
+            power_available=False,
+        )
+        is LaundryCycleState.IDLE
+    )
 
 
 def test_salvage_independent_unload_history_with_corrupt_core_time() -> None:
@@ -511,12 +520,15 @@ def test_corrupt_timing_and_unload_do_not_poison_independent_statistics(
     assert restored.laundry_present is True
     assert restored.last_cycle_duration == 1234.5
     assert restored.last_cycle_energy == 0.42
-    assert select_recovery_state(
-        restored,
-        door_open=False,
-        activity_detected=True,
-        vibration_active=True,
-    ) is LaundryCycleState.IDLE
+    assert (
+        select_recovery_state(
+            restored,
+            door_open=False,
+            activity_detected=True,
+            vibration_active=True,
+        )
+        is LaundryCycleState.IDLE
+    )
 
 
 @pytest.mark.parametrize(
@@ -629,8 +641,11 @@ def test_invalid_optional_heating_threshold_retains_detected_fact() -> None:
         ({"last_state_change": None}, ("last_state_change",)),
         ({"cycle_started_at": None}, ("cycle_started_at",)),
         (
-            {"last_cycle_duration": "private_duration",
-             "last_cycle_energy": True, "cycle_energy_unit": []},
+            {
+                "last_cycle_duration": "private_duration",
+                "last_cycle_energy": True,
+                "cycle_energy_unit": [],
+            },
             ("cycle_energy_unit", "last_cycle_duration", "last_cycle_energy"),
         ),
         (
@@ -638,16 +653,20 @@ def test_invalid_optional_heating_threshold_retains_detected_fact() -> None:
             ("heating_not_seen",),
         ),
         (
-            {"heating_detector_version": float("inf"),
-             "heating_confirmation_seconds": False},
+            {
+                "heating_detector_version": float("inf"),
+                "heating_confirmation_seconds": False,
+            },
             ("heating_confirmation_seconds", "heating_detector_version"),
         ),
         (
             {"spin_evidence_timestamps": ["2026-02-30T12:00:00+00:00"]},
             ("spin_evidence_timestamps",),
         ),
-        ({"spin_evidence_timestamps": {"secret": "private"}},
-         ("spin_evidence_timestamps",)),
+        (
+            {"spin_evidence_timestamps": {"secret": "private"}},
+            ("spin_evidence_timestamps",),
+        ),
         ({"final_spin_detected": "legacy_truthy"}, ("final_spin_detected",)),
     ],
 )
@@ -666,14 +685,18 @@ def test_decode_reports_invalid_fields_without_raw_values(
 
 def test_decode_reports_mandatory_fields_without_raw_values() -> None:
     """Structural rejection carries safe field names, not the bad payload."""
-    result = RuntimeSnapshot.decode_storage_dict({
-        "cycle_state": "private_state",
-        "last_transition_reason": {"private": "token"},
-        "laundry_present": "private_presence",
-    })
+    result = RuntimeSnapshot.decode_storage_dict(
+        {
+            "cycle_state": "private_state",
+            "last_transition_reason": {"private": "token"},
+            "laundry_present": "private_presence",
+        }
+    )
     assert result.snapshot is None
     assert result.invalid_fields == (
-        "cycle_state", "last_transition_reason", "laundry_present"
+        "cycle_state",
+        "last_transition_reason",
+        "laundry_present",
     )
 
 
@@ -744,4 +767,3 @@ def test_numeric_decoders_preserve_boolean_rejection(
     with pytest.raises(ValueError):
         decoder(value)
     assert safe_decoder(value) is None
-

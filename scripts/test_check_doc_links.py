@@ -103,8 +103,9 @@ class TestDocLinks(TestCase):
 
     def test_html_link_and_image(self) -> None:
         source = self.write(
-            "README.md", '<a href="docs/guide.md#title">Guide</a>\n\n'
-            '<img src="missing.png" alt="missing">\n'
+            "README.md",
+            '<a href="docs/guide.md#title">Guide</a>\n\n'
+            '<img src="missing.png" alt="missing">\n',
         )
         self.write("docs/guide.md", "# Title")
         errors, local, external = check_links(self.root, [source])

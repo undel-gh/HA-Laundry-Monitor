@@ -122,6 +122,7 @@ def _suggested_value(value: Any) -> dict[str, Any]:
     """Return a schema description containing a suggested value."""
     return {"suggested_value": value}
 
+
 def _hybrid_requires_vibration_sensor(
     options: Mapping[str, Any],
     *,
@@ -132,6 +133,7 @@ def _hybrid_requires_vibration_sensor(
         options.get(CONF_HYBRID_SPIN_ENABLED, DEFAULT_HYBRID_SPIN_ENABLED)
         and not vibration_sensor_configured
     )
+
 
 def _entity_selector(
     *,
@@ -186,27 +188,21 @@ def _config_schema(
             ),
             vol.Required(
                 CONF_POWER_SENSOR,
-                description=_suggested_value(
-                    defaults.get(CONF_POWER_SENSOR)
-                ),
+                description=_suggested_value(defaults.get(CONF_POWER_SENSOR)),
             ): _entity_selector(
                 domain="sensor",
                 device_class=SensorDeviceClass.POWER,
             ),
             vol.Optional(
                 CONF_CURRENT_SENSOR,
-                description=_suggested_value(
-                    defaults.get(CONF_CURRENT_SENSOR)
-                ),
+                description=_suggested_value(defaults.get(CONF_CURRENT_SENSOR)),
             ): _entity_selector(
                 domain="sensor",
                 device_class=SensorDeviceClass.CURRENT,
             ),
             vol.Optional(
                 CONF_DOOR_SENSOR,
-                description=_suggested_value(
-                    defaults.get(CONF_DOOR_SENSOR)
-                ),
+                description=_suggested_value(defaults.get(CONF_DOOR_SENSOR)),
             ): _entity_selector(
                 domain="binary_sensor",
                 device_class=[
@@ -216,36 +212,28 @@ def _config_schema(
             ),
             vol.Optional(
                 CONF_VIBRATION_SENSOR,
-                description=_suggested_value(
-                    defaults.get(CONF_VIBRATION_SENSOR)
-                ),
+                description=_suggested_value(defaults.get(CONF_VIBRATION_SENSOR)),
             ): _entity_selector(
                 domain="binary_sensor",
                 device_class=BinarySensorDeviceClass.VIBRATION,
             ),
             vol.Optional(
                 CONF_LEAK_SENSOR,
-                description=_suggested_value(
-                    defaults.get(CONF_LEAK_SENSOR)
-                ),
+                description=_suggested_value(defaults.get(CONF_LEAK_SENSOR)),
             ): _entity_selector(
                 domain="binary_sensor",
                 device_class=BinarySensorDeviceClass.MOISTURE,
             ),
             vol.Optional(
                 CONF_ENERGY_SENSOR,
-                description=_suggested_value(
-                    defaults.get(CONF_ENERGY_SENSOR)
-                ),
+                description=_suggested_value(defaults.get(CONF_ENERGY_SENSOR)),
             ): _entity_selector(
                 domain="sensor",
                 device_class=SensorDeviceClass.ENERGY,
             ),
             vol.Optional(
                 CONF_PLUG_SWITCH,
-                description=_suggested_value(
-                    defaults.get(CONF_PLUG_SWITCH)
-                ),
+                description=_suggested_value(defaults.get(CONF_PLUG_SWITCH)),
             ): _entity_selector(domain="switch"),
             vol.Optional(
                 CONF_TRACK_LAUNDRY,
@@ -421,9 +409,7 @@ def _options_schema(
                     vol.Optional(
                         CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD,
                         description=_suggested_value(
-                            defaults.get(
-                                CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD
-                            )
+                            defaults.get(CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD)
                         ),
                     ): _number_selector(
                         minimum=0.01,
@@ -581,12 +567,8 @@ def _normalize_options(
 ) -> dict[str, bool | int | float]:
     """Normalize selector values before storing them."""
     normalized: dict[str, bool | int | float] = {
-        CONF_ACTIVITY_THRESHOLD: float(
-            user_input[CONF_ACTIVITY_THRESHOLD]
-        ),
-        CONF_START_THRESHOLD: float(
-            user_input[CONF_START_THRESHOLD]
-        ),
+        CONF_ACTIVITY_THRESHOLD: float(user_input[CONF_ACTIVITY_THRESHOLD]),
+        CONF_START_THRESHOLD: float(user_input[CONF_START_THRESHOLD]),
     }
 
     if CONF_CURRENT_ACTIVITY_THRESHOLD in user_input:
@@ -605,15 +587,8 @@ def _normalize_options(
         normalized[CONF_HEATING_POWER_THRESHOLD] = float(
             user_input[CONF_HEATING_POWER_THRESHOLD]
         )
-    normalized[CONF_HYBRID_SPIN_ENABLED] = bool(
-        user_input[CONF_HYBRID_SPIN_ENABLED]
-    )
-    normalized.update(
-        {
-            key: int(user_input[key])
-            for key in _INTEGER_OPTION_KEYS
-        }
-    )
+    normalized[CONF_HYBRID_SPIN_ENABLED] = bool(user_input[CONF_HYBRID_SPIN_ENABLED])
+    normalized.update({key: int(user_input[key]) for key in _INTEGER_OPTION_KEYS})
     return normalized
 
 
@@ -652,9 +627,7 @@ class LaundryMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            if self._power_sensor_is_configured(
-                user_input[CONF_POWER_SENSOR]
-            ):
+            if self._power_sensor_is_configured(user_input[CONF_POWER_SENSOR]):
                 errors["base"] = "already_configured"
             else:
                 return self.async_create_entry(
@@ -684,13 +657,9 @@ class LaundryMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "already_configured"
             elif _hybrid_requires_vibration_sensor(
                 entry.options,
-                vibration_sensor_configured=bool(
-                    user_input.get(CONF_VIBRATION_SENSOR)
-                ),
+                vibration_sensor_configured=bool(user_input.get(CONF_VIBRATION_SENSOR)),
             ):
-                errors[CONF_VIBRATION_SENSOR] = (
-                    "hybrid_spin_requires_vibration_sensor"
-                )
+                errors[CONF_VIBRATION_SENSOR] = "hybrid_spin_requires_vibration_sensor"
             else:
                 return self.async_update_reload_and_abort(
                     entry,
@@ -721,20 +690,15 @@ class LaundryMonitorOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             normalized = _normalize_options(user_input)
 
-            if (
-                normalized[CONF_ACTIVITY_THRESHOLD]
-                > normalized[CONF_START_THRESHOLD]
-            ):
-                errors[
-                    CONF_ACTIVITY_THRESHOLD
-                ] = "activity_threshold_above_start"
+            if normalized[CONF_ACTIVITY_THRESHOLD] > normalized[CONF_START_THRESHOLD]:
+                errors[CONF_ACTIVITY_THRESHOLD] = "activity_threshold_above_start"
             elif (
                 normalized[CONF_ELECTRICAL_SPIN_MIN_COVERAGE]
                 > normalized[CONF_ELECTRICAL_SPIN_WINDOW]
             ):
-                errors[
-                    CONF_ELECTRICAL_SPIN_MIN_COVERAGE
-                ] = "electrical_spin_coverage_above_window"
+                errors[CONF_ELECTRICAL_SPIN_MIN_COVERAGE] = (
+                    "electrical_spin_coverage_above_window"
+                )
             elif (
                 normalized[CONF_HEATING_CONFIRMATION]
                 > normalized[CONF_HEATING_OBSERVATION]
@@ -753,8 +717,7 @@ class LaundryMonitorOptionsFlow(OptionsFlowWithReload):
                 )
             elif (
                 normalized[CONF_HYBRID_SPIN_ENABLED]
-                and CONF_ELECTRICAL_SPIN_POWER_THRESHOLD
-                not in normalized
+                and CONF_ELECTRICAL_SPIN_POWER_THRESHOLD not in normalized
             ):
                 errors[CONF_HYBRID_SPIN_ENABLED] = (
                     "hybrid_spin_requires_power_threshold"
@@ -780,9 +743,7 @@ class LaundryMonitorOptionsFlow(OptionsFlowWithReload):
                 and normalized[CONF_HEATED_CYCLE_MIN_TIME]
                 < normalized[CONF_SPIN_MIN_CYCLE_TIME]
             ):
-                errors[CONF_HEATED_CYCLE_MIN_TIME] = (
-                    "heated_cycle_min_below_spin_min"
-                )
+                errors[CONF_HEATED_CYCLE_MIN_TIME] = "heated_cycle_min_below_spin_min"
             elif (
                 normalized[CONF_HYBRID_SPIN_ENABLED]
                 and normalized[CONF_HYBRID_SPIN_REQUIRED_EVENTS]
@@ -800,9 +761,7 @@ class LaundryMonitorOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(
-                user_input
-                if user_input is not None
-                else self.config_entry.options,
+                user_input if user_input is not None else self.config_entry.options,
                 current_sensor_configured=bool(
                     self.config_entry.data.get(CONF_CURRENT_SENSOR)
                 ),

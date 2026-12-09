@@ -56,11 +56,7 @@ async def _setup_entry(
         data=data,
         options={
             CONF_START_CONFIRMATION: confirmation_seconds,
-            **(
-                {CONF_CURRENT_ACTIVITY_THRESHOLD: 0.1}
-                if with_current
-                else {}
-            ),
+            **({CONF_CURRENT_ACTIVITY_THRESHOLD: 0.1} if with_current else {}),
         },
     )
     entry.add_to_hass(hass)
@@ -120,10 +116,7 @@ async def test_sustained_start_power_starts_cycle(
     await hass.async_block_till_done()
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
-    assert (
-        runtime.last_transition_reason
-        == REASON_POWER_ABOVE_START_THRESHOLD
-    )
+    assert runtime.last_transition_reason == REASON_POWER_ABOVE_START_THRESHOLD
     assert runtime.laundry_present is True
 
 

@@ -40,9 +40,7 @@ def test_cycle_statistics_snapshot_round_trip() -> None:
         final_spin_detected=True,
     )
 
-    assert RuntimeSnapshot.from_storage_dict(
-        snapshot.as_storage_dict()
-    ) == snapshot
+    assert RuntimeSnapshot.from_storage_dict(snapshot.as_storage_dict()) == snapshot
 
 
 def test_snapshot_without_cycle_statistics_is_backward_compatible() -> None:
@@ -175,9 +173,7 @@ def test_optional_energy_units_require_strings(
     assert restored.last_unloaded_at == datetime.fromisoformat(
         "2026-07-14T12:00:00+03:00"
     )
-    assert RuntimeSnapshot.from_storage_dict(
-        restored.as_storage_dict()
-    ) == restored
+    assert RuntimeSnapshot.from_storage_dict(restored.as_storage_dict()) == restored
 
 
 @pytest.mark.parametrize(
@@ -220,9 +216,7 @@ def test_optional_numeric_statistics_degrade_independently(
     assert actual == expected
     if expected is not None:
         assert isinstance(actual, float)
-    for other in (
-        "cycle_energy_start", "last_cycle_duration", "last_cycle_energy"
-    ):
+    for other in ("cycle_energy_start", "last_cycle_duration", "last_cycle_energy"):
         if other != field:
             assert getattr(restored, other) == stored[other]
     assert restored.cycle_energy_unit == (
@@ -239,6 +233,4 @@ def test_optional_numeric_statistics_degrade_independently(
     assert restored.last_unloaded_at == datetime.fromisoformat(
         "2026-07-14T12:00:00+03:00"
     )
-    assert RuntimeSnapshot.from_storage_dict(
-        restored.as_storage_dict()
-    ) == restored
+    assert RuntimeSnapshot.from_storage_dict(restored.as_storage_dict()) == restored

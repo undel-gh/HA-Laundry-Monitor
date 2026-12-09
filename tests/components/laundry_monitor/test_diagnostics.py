@@ -62,9 +62,7 @@ async def _async_setup_entry(
     power_attrs = {"device_class": "power", "state_class": "measurement"}
     if power_unit is not None:
         power_attrs[ATTR_UNIT_OF_MEASUREMENT] = power_unit
-    hass.states.async_set(
-        "sensor.washing_machine_power", power_state, power_attrs
-    )
+    hass.states.async_set("sensor.washing_machine_power", power_state, power_attrs)
 
     current_attrs = {"device_class": "current", "state_class": "measurement"}
     if current_unit is not None:
@@ -148,30 +146,15 @@ async def test_config_entry_diagnostics(
     assert current["state"] == "0.25"
 
     assert diagnostics["sources"][CONF_DOOR_SENSOR]["required"] is False
-    assert (
-        diagnostics["sources"][CONF_VIBRATION_SENSOR]["required"]
-        is False
-    )
+    assert diagnostics["sources"][CONF_VIBRATION_SENSOR]["required"] is False
 
     assert diagnostics["runtime"]["cycle_state"] == "running"
     assert diagnostics["runtime"]["current"] == 0.25
     assert diagnostics["runtime"]["laundry_present"] is True
-    assert (
-        diagnostics["detectors"]["activity"]["activity_threshold"]
-        == 4.5
-    )
-    assert (
-        diagnostics["detectors"]["activity"][
-            "current_activity_threshold"
-        ]
-        == 0.2
-    )
-    assert diagnostics["detectors"]["activity"][
-        "current_activity_detected"
-    ] is True
-    assert diagnostics["detectors"]["activity"]["active_sources"] == [
-        "current"
-    ]
+    assert diagnostics["detectors"]["activity"]["activity_threshold"] == 4.5
+    assert diagnostics["detectors"]["activity"]["current_activity_threshold"] == 0.2
+    assert diagnostics["detectors"]["activity"]["current_activity_detected"] is True
+    assert diagnostics["detectors"]["activity"]["active_sources"] == ["current"]
     electrical = diagnostics["detectors"]["spin"]["electrical_candidate"]
     assert electrical["max_source_age_seconds"] == 30
     assert electrical["power_source_fresh"] is True
@@ -187,15 +170,11 @@ async def test_config_entry_diagnostics(
     assert heating["max_source_age_seconds"] == 30
 
     assert (
-        diagnostics["detectors"]["finish"][
-            "running_fallback_confirmation_seconds"
-        ]
+        diagnostics["detectors"]["finish"]["running_fallback_confirmation_seconds"]
         == entry.runtime_data.running_finish_detector.confirmation_seconds
     )
     assert (
-        diagnostics["detectors"]["lifecycle"][
-            "arming_timeout_seconds"
-        ]
+        diagnostics["detectors"]["lifecycle"]["arming_timeout_seconds"]
         == entry.runtime_data.arming_timeout_seconds
     )
 
@@ -274,13 +253,8 @@ async def test_invalid_power_is_reported_as_required_unavailable(
 
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
 
-    assert diagnostics["required_sources_unavailable"] == [
-        CONF_POWER_SENSOR
-    ]
-    assert (
-        diagnostics["sources"][CONF_POWER_SENSOR]["available"]
-        is False
-    )
+    assert diagnostics["required_sources_unavailable"] == [CONF_POWER_SENSOR]
+    assert diagnostics["sources"][CONF_POWER_SENSOR]["available"] is False
 
 
 @pytest.mark.parametrize(
@@ -300,9 +274,7 @@ async def test_required_power_diagnostics_match_runtime_and_repairs_at_setup(
     unit: str,
 ) -> None:
     """Unusable numeric power must appear unavailable in every subsystem."""
-    entry = await _async_setup_entry(
-        hass, power_state=raw, power_unit=unit
-    )
+    entry = await _async_setup_entry(hass, power_state=raw, power_unit=unit)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     source = diagnostics["sources"][CONF_POWER_SENSOR]
 
@@ -312,13 +284,14 @@ async def test_required_power_diagnostics_match_runtime_and_repairs_at_setup(
     assert source["attributes"][ATTR_UNIT_OF_MEASUREMENT] == unit
     assert source["last_changed"] is not None
     assert source["last_updated"] is not None
-    assert diagnostics["required_sources_unavailable"] == [
-        CONF_POWER_SENSOR
-    ]
+    assert diagnostics["required_sources_unavailable"] == [CONF_POWER_SENSOR]
     assert entry.runtime_data.power is None
-    assert ir.async_get(hass).async_get_issue(
-        DOMAIN, required_source_issue_id(entry.entry_id, CONF_POWER_SENSOR)
-    ) is not None
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN, required_source_issue_id(entry.entry_id, CONF_POWER_SENSOR)
+        )
+        is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -339,9 +312,7 @@ async def test_valid_power_units_remain_available_in_diagnostics(
     expected: float,
 ) -> None:
     """Unitless and convertible source values follow the runtime contract."""
-    entry = await _async_setup_entry(
-        hass, power_state=raw, power_unit=unit
-    )
+    entry = await _async_setup_entry(hass, power_state=raw, power_unit=unit)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     source = diagnostics["sources"][CONF_POWER_SENSOR]
 
@@ -351,9 +322,12 @@ async def test_valid_power_units_remain_available_in_diagnostics(
     assert source["attributes"].get(ATTR_UNIT_OF_MEASUREMENT) == unit
     assert entry.runtime_data.power == pytest.approx(expected)
     assert diagnostics["required_sources_unavailable"] == []
-    assert ir.async_get(hass).async_get_issue(
-        DOMAIN, required_source_issue_id(entry.entry_id, CONF_POWER_SENSOR)
-    ) is None
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN, required_source_issue_id(entry.entry_id, CONF_POWER_SENSOR)
+        )
+        is None
+    )
 
 
 async def test_diagnostics_and_repairs_follow_power_unit_changes(
@@ -371,9 +345,7 @@ async def test_diagnostics_and_repairs_follow_power_unit_changes(
     assert entry.runtime_data.power == 45.0
     assert registry.async_get_issue(DOMAIN, issue_id) is None
 
-    hass.states.async_set(
-        entity_id, "45", {ATTR_UNIT_OF_MEASUREMENT: "V"}
-    )
+    hass.states.async_set(entity_id, "45", {ATTR_UNIT_OF_MEASUREMENT: "V"})
     await hass.async_block_till_done()
 
     bad = await async_get_config_entry_diagnostics(hass, entry)
@@ -414,9 +386,7 @@ async def test_valid_optional_current_units(
     expected: float,
 ) -> None:
     """Optional current uses A, mA or a legacy unitless value."""
-    entry = await _async_setup_entry(
-        hass, current_state=raw, current_unit=unit
-    )
+    entry = await _async_setup_entry(hass, current_state=raw, current_unit=unit)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     source = diagnostics["sources"][CONF_CURRENT_SENSOR]
 
@@ -432,9 +402,7 @@ async def test_invalid_optional_current_unit_is_degraded_not_required(
     enable_custom_integrations: None,
 ) -> None:
     """A numeric but incompatible current unit is not usable evidence."""
-    entry = await _async_setup_entry(
-        hass, current_state="500", current_unit="V"
-    )
+    entry = await _async_setup_entry(hass, current_state="500", current_unit="V")
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     source = diagnostics["sources"][CONF_CURRENT_SENSOR]
 
@@ -510,7 +478,8 @@ async def test_privacy_on_both_exports_without_mutation(
         },
     )
     hass.states.async_set(
-        "switch.private_plug", "private_state",
+        "switch.private_plug",
+        "private_state",
         {
             "device_class": {"nested": "private_class"},
             "state_class": "private_state_class",
@@ -519,7 +488,8 @@ async def test_privacy_on_both_exports_without_mutation(
         },
     )
     hass.states.async_set(
-        "sensor.washing_machine_energy", "12",
+        "sensor.washing_machine_energy",
+        "12",
         {ATTR_UNIT_OF_MEASUREMENT: "private_energy_unit"},
     )
     await hass.async_block_till_done()
@@ -535,9 +505,7 @@ async def test_privacy_on_both_exports_without_mutation(
             (DOMAIN, entry.entry_id), entry.entry_id
         )
     else:
-        device = registry.async_get_device(
-            identifiers={(DOMAIN, entry.entry_id)}
-        )
+        device = registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
     assert device is not None
     device = registry.async_update_device(
         device.id, name_by_user="private_device_override"
@@ -551,11 +519,14 @@ async def test_privacy_on_both_exports_without_mutation(
     ):
         serialized = json.dumps(result)
         for secret in (
-            "private_", "sensor.washing_machine_power",
+            "private_",
+            "sensor.washing_machine_power",
             "sensor.washing_machine_current",
             "binary_sensor.washing_machine_door",
             "binary_sensor.washing_machine_vibration",
-            "sensor.washing_machine_energy", entry.entry_id, device.id,
+            "sensor.washing_machine_energy",
+            entry.entry_id,
+            device.id,
         ):
             assert secret not in serialized
         config = result["config_entry"]
