@@ -76,10 +76,7 @@ class LaundryStateMachine:
 
     def can_transition(self, new_state: LaundryCycleState) -> bool:
         """Return whether a transition is legal."""
-        return (
-            new_state is self.state
-            or new_state in ALLOWED_TRANSITIONS[self.state]
-        )
+        return new_state is self.state or new_state in ALLOWED_TRANSITIONS[self.state]
 
     def transition(
         self,

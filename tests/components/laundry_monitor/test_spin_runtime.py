@@ -79,9 +79,7 @@ async def _setup_entry(
         CONF_TRACK_LAUNDRY: True,
     }
     if with_vibration:
-        data[CONF_VIBRATION_SENSOR] = (
-            "binary_sensor.washing_machine_vibration"
-        )
+        data[CONF_VIBRATION_SENSOR] = "binary_sensor.washing_machine_vibration"
     if with_current:
         data[CONF_CURRENT_SENSOR] = "sensor.washing_machine_current"
 
@@ -108,16 +106,9 @@ async def _setup_entry(
                 if heating_power_threshold is not None
                 else {}
             ),
+            **({CONF_CURRENT_ACTIVITY_THRESHOLD: 0.1} if with_current else {}),
             **(
-                {CONF_CURRENT_ACTIVITY_THRESHOLD: 0.1}
-                if with_current
-                else {}
-            ),
-            **(
-                {
-                    CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD:
-                        electrical_current_threshold
-                }
+                {CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD: electrical_current_threshold}
                 if with_current and electrical_current_threshold is not None
                 else {}
             ),
@@ -373,6 +364,7 @@ async def test_hybrid_path_reports_current_corroboration(
     assert runtime.cycle_state is LaundryCycleState.FINAL_SPIN
     assert runtime.final_spin_confirmation_path == "hybrid"
 
+
 async def test_legacy_hybrid_without_heating_threshold_fails_closed(
     hass: HomeAssistant,
     enable_custom_integrations: None,
@@ -459,11 +451,8 @@ async def test_heated_cycle_delays_reduced_hybrid_confirmation(
     await hass.async_block_till_done()
 
     assert runtime.spin_electrical_candidate is True
-    runtime.electrical_spin_detector.candidate_since = (
-        dt_util.utcnow()
-        - timedelta(
-            seconds=HEATED_ELECTRICAL_CANDIDATE_MIN_DURATION
-        )
+    runtime.electrical_spin_detector.candidate_since = dt_util.utcnow() - timedelta(
+        seconds=HEATED_ELECTRICAL_CANDIDATE_MIN_DURATION
     )
     await _vibration_pulse(hass)
     await _vibration_pulse(hass)
@@ -477,6 +466,7 @@ async def test_heated_cycle_delays_reduced_hybrid_confirmation(
     assert runtime.cycle_state is LaundryCycleState.FINAL_SPIN
     assert runtime.final_spin_confirmation_path == "hybrid"
     assert runtime.final_spin_hybrid_variant == "reduced"
+
 
 async def test_heated_hybrid_full_vibration_waits_for_electrical_candidate(
     hass: HomeAssistant,
@@ -503,10 +493,7 @@ async def test_heated_hybrid_full_vibration_waits_for_electrical_candidate(
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.final_spin_evidence_count == 3
     assert runtime.final_spin_confirmation_path is None
-    assert (
-        runtime.spin_gate_reason
-        == "heated_cycle_requires_electrical_candidate"
-    )
+    assert runtime.spin_gate_reason == "heated_cycle_requires_electrical_candidate"
 
     candidate_now = dt_util.utcnow()
     runtime.electrical_spin_detector.reset(
@@ -554,9 +541,7 @@ async def test_heated_cycle_keeps_vibration_only_when_hybrid_disabled(
         spin_min_cycle_time=0,
     )
     runtime = entry.runtime_data
-    runtime.heating_detector.restore_detected(
-        dt_util.utcnow() - timedelta(minutes=10)
-    )
+    runtime.heating_detector.restore_detected(dt_util.utcnow() - timedelta(minutes=10))
 
     await _vibration_pulse(hass)
     await _vibration_pulse(hass)
@@ -673,9 +658,7 @@ async def test_snapshot_recovery_discards_electrical_and_confirmation_path(
     )
 
     await runtime._async_restore_snapshot()
-    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
-        entry.entry_id
-    )
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(entry.entry_id)
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.spin_electrical_candidate is False
@@ -721,9 +704,7 @@ async def test_snapshot_recovery_requires_new_heated_candidate_correlation(
     )
 
     await runtime._async_restore_snapshot()
-    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
-        entry.entry_id
-    )
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(entry.entry_id)
 
     assert runtime.heating_state is HeatingState.DETECTED
     assert runtime.final_spin_evidence_count == 3
@@ -762,9 +743,7 @@ async def test_snapshot_recovery_restores_latched_heating_fact(
     )
 
     await runtime._async_restore_snapshot()
-    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
-        entry.entry_id
-    )
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(entry.entry_id)
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.heating_state is HeatingState.DETECTED
@@ -799,12 +778,8 @@ async def test_snapshot_recovery_restores_matching_not_seen_and_vibration_window
         heating_not_seen=True,
         heating_detector_version=1,
         heating_power_threshold_w=runtime.heating_detector.power_threshold_w,
-        heating_confirmation_seconds=(
-            runtime.heating_detector.confirmation_seconds
-        ),
-        heating_observation_seconds=(
-            runtime.heating_detector.observation_seconds
-        ),
+        heating_confirmation_seconds=(runtime.heating_detector.confirmation_seconds),
+        heating_observation_seconds=(runtime.heating_detector.observation_seconds),
         heating_max_source_age_seconds=(
             runtime.heating_detector.max_source_age_seconds
         ),
@@ -815,18 +790,14 @@ async def test_snapshot_recovery_restores_matching_not_seen_and_vibration_window
     )
 
     await runtime._async_restore_snapshot()
-    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
-        entry.entry_id
-    )
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(entry.entry_id)
 
     assert runtime.cycle_state is LaundryCycleState.RUNNING
     assert runtime.heating_state is HeatingState.NOT_SEEN
     assert runtime.heating_detector.heating_active is False
     assert runtime.heating_detector.power_source_fresh is False
     assert runtime.final_spin_evidence_count == 2
-    assert runtime.spin_detector.snapshot_evidence(
-        now=dt_util.utcnow()
-    ) == evidence
+    assert runtime.spin_detector.snapshot_evidence(now=dt_util.utcnow()) == evidence
 
 
 async def test_snapshot_recovery_discards_not_seen_when_parameters_changed(
@@ -851,12 +822,8 @@ async def test_snapshot_recovery_discards_not_seen_when_parameters_changed(
         heating_not_seen=True,
         heating_detector_version=1,
         heating_power_threshold_w=900.0,
-        heating_confirmation_seconds=(
-            runtime.heating_detector.confirmation_seconds
-        ),
-        heating_observation_seconds=(
-            runtime.heating_detector.observation_seconds
-        ),
+        heating_confirmation_seconds=(runtime.heating_detector.confirmation_seconds),
+        heating_observation_seconds=(runtime.heating_detector.observation_seconds),
         heating_max_source_age_seconds=(
             runtime.heating_detector.max_source_age_seconds
         ),
@@ -870,9 +837,7 @@ async def test_snapshot_recovery_discards_not_seen_when_parameters_changed(
     )
 
     await runtime._async_restore_snapshot()
-    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(
-        entry.entry_id
-    )
+    runtime.state_store.async_get_for_recovery.assert_awaited_once_with(entry.entry_id)
 
     assert runtime.heating_state is HeatingState.UNKNOWN
     assert runtime.final_spin_evidence_count == 1
@@ -1000,9 +965,7 @@ async def test_rejected_spin_transition_keeps_diagnostics_and_no_spin_event(
     assert runtime.final_spin_hybrid_variant is None
     assert runtime.spin_gate_reason == "transition_rejected"
     assert runtime.rejected_transition_count >= 1
-    assert runtime.last_rejected_transition == (
-        "idle->final_spin:final_spin_confirmed"
-    )
+    assert runtime.last_rejected_transition == ("idle->final_spin:final_spin_confirmed")
     assert spin_events == []
     assert rejection_events
     assert all(

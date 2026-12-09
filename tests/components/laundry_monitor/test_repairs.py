@@ -37,9 +37,7 @@ def _create_entry() -> MockConfigEntry:
             CONF_NAME: "Washing Machine",
             CONF_POWER_SENSOR: "sensor.washing_machine_power",
             CONF_DOOR_SENSOR: "binary_sensor.washing_machine_door",
-            CONF_VIBRATION_SENSOR: (
-                "binary_sensor.washing_machine_vibration"
-            ),
+            CONF_VIBRATION_SENSOR: ("binary_sensor.washing_machine_vibration"),
             CONF_TRACK_LAUNDRY: True,
         },
     )
@@ -110,13 +108,16 @@ async def test_missing_power_creates_issue_on_setup(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert ir.async_get(hass).async_get_issue(
-        DOMAIN,
-        required_source_issue_id(
-            entry.entry_id,
-            CONF_POWER_SENSOR,
-        ),
-    ) is not None
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN,
+            required_source_issue_id(
+                entry.entry_id,
+                CONF_POWER_SENSOR,
+            ),
+        )
+        is not None
+    )
 
 
 async def test_optional_door_and_vibration_do_not_create_issues(
@@ -140,17 +141,23 @@ async def test_optional_door_and_vibration_do_not_create_issues(
     await hass.async_block_till_done()
 
     registry = ir.async_get(hass)
-    assert registry.async_get_issue(
-        DOMAIN,
-        required_source_issue_id(entry.entry_id, CONF_DOOR_SENSOR),
-    ) is None
-    assert registry.async_get_issue(
-        DOMAIN,
-        required_source_issue_id(
-            entry.entry_id,
-            CONF_VIBRATION_SENSOR,
-        ),
-    ) is None
+    assert (
+        registry.async_get_issue(
+            DOMAIN,
+            required_source_issue_id(entry.entry_id, CONF_DOOR_SENSOR),
+        )
+        is None
+    )
+    assert (
+        registry.async_get_issue(
+            DOMAIN,
+            required_source_issue_id(
+                entry.entry_id,
+                CONF_VIBRATION_SENSOR,
+            ),
+        )
+        is None
+    )
 
 
 async def test_power_issue_is_removed_on_unload(
@@ -194,13 +201,16 @@ async def test_invalid_power_value_creates_issue(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert ir.async_get(hass).async_get_issue(
-        DOMAIN,
-        required_source_issue_id(
-            entry.entry_id,
-            CONF_POWER_SENSOR,
-        ),
-    ) is not None
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN,
+            required_source_issue_id(
+                entry.entry_id,
+                CONF_POWER_SENSOR,
+            ),
+        )
+        is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -264,9 +274,7 @@ async def test_repairs_follows_power_unit_changes_without_numeric_changes(
     assert registry.async_get_issue(DOMAIN, issue_id) is None
     assert entry.runtime_data.power == 45.0
 
-    hass.states.async_set(
-        entity_id, "45", {ATTR_UNIT_OF_MEASUREMENT: "V"}
-    )
+    hass.states.async_set(entity_id, "45", {ATTR_UNIT_OF_MEASUREMENT: "V"})
     await hass.async_block_till_done()
     assert entry.runtime_data.power is None
     assert registry.async_get_issue(DOMAIN, issue_id) is not None
@@ -298,6 +306,9 @@ async def test_valid_kilowatt_power_has_no_repairs_issue(
     await hass.async_block_till_done()
 
     assert entry.runtime_data.power == 45.0
-    assert ir.async_get(hass).async_get_issue(
-        DOMAIN, required_source_issue_id(entry.entry_id, CONF_POWER_SENSOR)
-    ) is None
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN, required_source_issue_id(entry.entry_id, CONF_POWER_SENSOR)
+        )
+        is None
+    )

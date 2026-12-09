@@ -25,15 +25,12 @@ def validate_release(
     errors: list[str] = []
 
     if _VERSION.fullmatch(tag) is None:
-        errors.append(
-            "Release tag must be X.Y.Z or X.Y.Z-rcN, without a v prefix."
-        )
+        errors.append("Release tag must be X.Y.Z or X.Y.Z-rcN, without a v prefix.")
     else:
         is_rc = "-rc" in tag
         if is_rc != prerelease:
             errors.append(
-                "RC tags require prerelease=true; stable tags require "
-                "prerelease=false."
+                "RC tags require prerelease=true; stable tags require prerelease=false."
             )
 
     if manifest_version != tag:
@@ -46,9 +43,7 @@ def validate_release(
         changelog,
     )
     if heading is None:
-        errors.append(
-            f"CHANGELOG.md needs a dated heading: ## [{tag}] - YYYY-MM-DD."
-        )
+        errors.append(f"CHANGELOG.md needs a dated heading: ## [{tag}] - YYYY-MM-DD.")
     else:
         try:
             date.fromisoformat(heading.group(1))
@@ -76,9 +71,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        manifest_version = json.loads(
-            args.manifest.read_text(encoding="utf-8")
-        )["version"]
+        manifest_version = json.loads(args.manifest.read_text(encoding="utf-8"))[
+            "version"
+        ]
         changelog = args.changelog.read_text(encoding="utf-8")
         notes = args.notes_file.read_text(encoding="utf-8")
     except (OSError, ValueError, KeyError) as exc:

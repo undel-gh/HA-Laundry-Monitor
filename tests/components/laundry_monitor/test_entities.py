@@ -134,21 +134,30 @@ async def test_current_entities_require_configured_source(
     entry = await _setup_entry(hass, with_current=False)
     registry = er.async_get(hass)
 
-    assert registry.async_get_entity_id(
-        "sensor",
-        DOMAIN,
-        f"{entry.entry_id}_current",
-    ) is None
-    assert registry.async_get_entity_id(
-        "sensor",
-        DOMAIN,
-        f"{entry.entry_id}_last_current_activity",
-    ) is None
-    assert registry.async_get_entity_id(
-        "binary_sensor",
-        DOMAIN,
-        f"{entry.entry_id}_current_activity_detected",
-    ) is None
+    assert (
+        registry.async_get_entity_id(
+            "sensor",
+            DOMAIN,
+            f"{entry.entry_id}_current",
+        )
+        is None
+    )
+    assert (
+        registry.async_get_entity_id(
+            "sensor",
+            DOMAIN,
+            f"{entry.entry_id}_last_current_activity",
+        )
+        is None
+    )
+    assert (
+        registry.async_get_entity_id(
+            "binary_sensor",
+            DOMAIN,
+            f"{entry.entry_id}_current_activity_detected",
+        )
+        is None
+    )
 
 
 async def test_runtime_tracks_source_entities(
@@ -200,12 +209,8 @@ async def test_cycle_state_updates_base_entities(
     )
     await hass.async_block_till_done()
 
-    cycle_state = hass.states.get(
-        _entity_id(hass, "sensor", entry, "cycle_state")
-    )
-    running = hass.states.get(
-        _entity_id(hass, "binary_sensor", entry, "running")
-    )
+    cycle_state = hass.states.get(_entity_id(hass, "sensor", entry, "cycle_state"))
+    running = hass.states.get(_entity_id(hass, "binary_sensor", entry, "running"))
     laundry_present = hass.states.get(
         _entity_id(hass, "binary_sensor", entry, "laundry_present")
     )
@@ -251,9 +256,7 @@ async def test_mark_unloaded_button(
     assert runtime.last_unloaded_at is not None
     assert runtime.cycle_state is LaundryCycleState.IDLE
 
-    cycle_state = hass.states.get(
-        _entity_id(hass, "sensor", entry, "cycle_state")
-    )
+    cycle_state = hass.states.get(_entity_id(hass, "sensor", entry, "cycle_state"))
     laundry_present = hass.states.get(
         _entity_id(hass, "binary_sensor", entry, "laundry_present")
     )
@@ -317,4 +320,3 @@ async def test_mark_unloaded_outside_finished_preserves_transition_metadata(
     assert snapshot.last_unloaded_at == runtime.last_unloaded_at
     assert snapshot.last_transition_reason == transition_reason
     assert snapshot.last_state_change == state_change
-

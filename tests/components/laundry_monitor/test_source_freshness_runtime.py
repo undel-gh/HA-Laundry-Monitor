@@ -40,9 +40,7 @@ VIBRATION = "binary_sensor.washer_vibration"
 
 async def _setup_entry(hass: HomeAssistant) -> MockConfigEntry:
     """Start a running cycle with both electrical channels configured."""
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     hass.states.async_set(
         CURRENT, "0.2", {ATTR_UNIT_OF_MEASUREMENT: UnitOfElectricCurrent.AMPERE}
     )
@@ -122,9 +120,7 @@ async def test_identical_state_report_refreshes_heating_coverage(
     runtime = entry.runtime_data
 
     # First report after setup creates a fresh anchor despite unchanged power.
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
     detector = runtime.heating_detector
     assert detector.power_source_fresh is True
@@ -137,9 +133,7 @@ async def test_identical_state_report_refreshes_heating_coverage(
     detector._last_evaluated_at = stale_anchor
 
     # No state or attribute change: Home Assistant emits state_reported.
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
 
     assert detector.state is HeatingState.NOT_SEEN
@@ -156,18 +150,14 @@ async def test_same_value_report_establishes_electrical_spin_candidate(
     entry = await _setup_entry(hass)
     runtime = entry.runtime_data
 
-    hass.states.async_set(
-        POWER, "150", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "150", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
 
     earlier = dt_util.utcnow() - timedelta(seconds=25)
     runtime.electrical_spin_detector.reset(now=earlier, power=150.0)
     assert runtime.electrical_spin_detector.candidate is False
 
-    hass.states.async_set(
-        POWER, "150", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "150", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
 
     detector = runtime.electrical_spin_detector
@@ -221,9 +211,7 @@ async def test_no_reports_means_no_fabricated_freshness(
     entry = await _setup_entry(hass)
     runtime = entry.runtime_data
 
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
 
     now = dt_util.utcnow()
@@ -249,9 +237,7 @@ async def test_repeated_power_report_does_not_publish_all_entities(
     entry = await _setup_entry(hass)
     runtime = entry.runtime_data
 
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
 
     published: list[str] = []
@@ -265,9 +251,7 @@ async def test_repeated_power_report_does_not_publish_all_entities(
 
     monkeypatch.setattr(LaundryMonitorRuntime, "_notify_entities", collect_notify)
 
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
 
     assert published == []
@@ -301,17 +285,13 @@ async def test_repeated_electrical_reports_stop_after_unload(
     entry = await _setup_entry(hass)
     runtime = entry.runtime_data
 
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
     before = runtime.heating_detector._last_power_update_at
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
 
-    hass.states.async_set(
-        POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT}
-    )
+    hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
     assert runtime.heating_detector._last_power_update_at == before

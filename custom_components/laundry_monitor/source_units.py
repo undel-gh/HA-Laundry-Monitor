@@ -26,7 +26,7 @@ def state_as_float(state: State | None) -> float | None:
 
     try:
         value = float(state.state)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
     return value if isfinite(value) else None

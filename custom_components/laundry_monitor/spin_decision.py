@@ -57,8 +57,7 @@ def decide_spin_confirmation(inputs: SpinDecisionInputs) -> SpinDecision:
     """
     evaluation = inputs.evaluation
     heated_hybrid_requires_electrical = (
-        inputs.hybrid_enabled
-        and inputs.heating_state is HeatingState.DETECTED
+        inputs.hybrid_enabled and inputs.heating_state is HeatingState.DETECTED
     )
 
     if inputs.heating_active:
@@ -89,10 +88,7 @@ def decide_spin_confirmation(inputs: SpinDecisionInputs) -> SpinDecision:
     if inputs.heating_state is HeatingState.UNKNOWN:
         return SpinDecision(None, None, "heating_unknown")
 
-    if (
-        inputs.heating_state is HeatingState.NOT_SEEN
-        and not evaluation.cycle_mature
-    ):
+    if inputs.heating_state is HeatingState.NOT_SEEN and not evaluation.cycle_mature:
         if evaluation.evidence_count >= inputs.vibration_required_events:
             return SpinDecision(
                 "hybrid", "fast_non_heated", "confirmed_fast_non_heated"
@@ -122,13 +118,9 @@ def decide_spin_confirmation(inputs: SpinDecisionInputs) -> SpinDecision:
             inputs.electrical_candidate
             and candidate_since is not None
             and inputs.now - candidate_since
-            >= timedelta(
-                seconds=inputs.heated_candidate_min_duration_seconds
-            )
+            >= timedelta(seconds=inputs.heated_candidate_min_duration_seconds)
         ):
-            return SpinDecision(
-                None, None, "heated_electrical_candidate_immature"
-            )
+            return SpinDecision(None, None, "heated_electrical_candidate_immature")
 
         if (
             candidate_since is None

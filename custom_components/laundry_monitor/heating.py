@@ -188,8 +188,7 @@ class HeatingContextDetector:
     def _is_heater_level(self, power: float) -> bool:
         """Return whether power is at or above the configured heater level."""
         return bool(
-            self.power_threshold_w is not None
-            and power >= self.power_threshold_w
+            self.power_threshold_w is not None and power >= self.power_threshold_w
         )
 
     def _source_is_fresh(self, now: datetime) -> bool:

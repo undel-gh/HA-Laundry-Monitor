@@ -72,9 +72,7 @@ def _create_entry(
             CONF_NAME: name,
             CONF_POWER_SENSOR: f"sensor.{prefix}_power",
             CONF_DOOR_SENSOR: f"binary_sensor.{prefix}_door",
-            CONF_VIBRATION_SENSOR: (
-                f"binary_sensor.{prefix}_vibration"
-            ),
+            CONF_VIBRATION_SENSOR: (f"binary_sensor.{prefix}_vibration"),
             CONF_TRACK_LAUNDRY: True,
         },
     )
@@ -146,14 +144,8 @@ async def test_snapshot_is_restored_after_unload_and_setup(
     assert restored_runtime.state_store is not original_store
 
     assert restored_runtime.cycle_state is LaundryCycleState.RUNNING
-    assert (
-        restored_runtime.state_machine.state
-        is LaundryCycleState.RUNNING
-    )
-    assert (
-        restored_runtime.last_transition_reason
-        == REASON_STATE_RESTORED
-    )
+    assert restored_runtime.state_machine.state is LaundryCycleState.RUNNING
+    assert restored_runtime.last_transition_reason == REASON_STATE_RESTORED
     assert restored_runtime.last_state_change == original_state_change
     assert restored_runtime.cycle_started_at == original_started_at
     assert restored_runtime.laundry_present is True
@@ -186,10 +178,7 @@ async def test_two_entries_share_store_and_restore_independently(
         washer_runtime.state_store,
         LaundryStateStore,
     )
-    assert (
-        washer_runtime.state_store
-        is dryer_runtime.state_store
-    )
+    assert washer_runtime.state_store is dryer_runtime.state_store
 
     # Schedule writes for both entries before yielding to the event loop.
     # This catches stale per-entry store copies and unsafe concurrent writes.
@@ -211,43 +200,25 @@ async def test_two_entries_share_store_and_restore_independently(
 
     shared_store = washer_runtime.state_store
 
-    washer_snapshot = await shared_store.async_get(
-        washer_entry.entry_id
-    )
-    dryer_snapshot = await shared_store.async_get(
-        dryer_entry.entry_id
-    )
+    washer_snapshot = await shared_store.async_get(washer_entry.entry_id)
+    dryer_snapshot = await shared_store.async_get(dryer_entry.entry_id)
 
     assert washer_snapshot is not None
     assert dryer_snapshot is not None
-    assert (
-        washer_snapshot.cycle_state
-        is LaundryCycleState.RUNNING
-    )
-    assert (
-        dryer_snapshot.cycle_state
-        is LaundryCycleState.FINAL_SPIN
-    )
+    assert washer_snapshot.cycle_state is LaundryCycleState.RUNNING
+    assert dryer_snapshot.cycle_state is LaundryCycleState.FINAL_SPIN
 
     old_washer_runtime = washer_runtime
     old_dryer_runtime = dryer_runtime
 
-    assert await hass.config_entries.async_unload(
-        washer_entry.entry_id
-    )
-    assert await hass.config_entries.async_unload(
-        dryer_entry.entry_id
-    )
+    assert await hass.config_entries.async_unload(washer_entry.entry_id)
+    assert await hass.config_entries.async_unload(dryer_entry.entry_id)
     await hass.async_block_till_done()
 
     assert hass.data.pop(DATA_STATE_STORE) is shared_store
 
-    assert await hass.config_entries.async_setup(
-        washer_entry.entry_id
-    )
-    assert await hass.config_entries.async_setup(
-        dryer_entry.entry_id
-    )
+    assert await hass.config_entries.async_setup(washer_entry.entry_id)
+    assert await hass.config_entries.async_setup(dryer_entry.entry_id)
     await hass.async_block_till_done()
 
     restored_washer = washer_entry.runtime_data
@@ -258,30 +229,12 @@ async def test_two_entries_share_store_and_restore_independently(
     assert restored_washer.state_store is restored_dryer.state_store
     assert restored_washer.state_store is not shared_store
 
-    assert (
-        restored_washer.cycle_state
-        is LaundryCycleState.RUNNING
-    )
-    assert (
-        restored_dryer.cycle_state
-        is LaundryCycleState.RUNNING
-    )
-    assert (
-        restored_washer.state_machine.state
-        is LaundryCycleState.RUNNING
-    )
-    assert (
-        restored_dryer.state_machine.state
-        is LaundryCycleState.RUNNING
-    )
-    assert (
-        restored_washer.last_transition_reason
-        == REASON_STATE_RESTORED
-    )
-    assert (
-        restored_dryer.last_transition_reason
-        == REASON_STATE_RECOVERY_FALLBACK
-    )
+    assert restored_washer.cycle_state is LaundryCycleState.RUNNING
+    assert restored_dryer.cycle_state is LaundryCycleState.RUNNING
+    assert restored_washer.state_machine.state is LaundryCycleState.RUNNING
+    assert restored_dryer.state_machine.state is LaundryCycleState.RUNNING
+    assert restored_washer.last_transition_reason == REASON_STATE_RESTORED
+    assert restored_dryer.last_transition_reason == REASON_STATE_RECOVERY_FALLBACK
 
 
 async def test_last_unloaded_at_is_restored_after_unload_and_setup(
@@ -342,6 +295,7 @@ async def test_last_unloaded_at_is_restored_after_unload_and_setup(
     assert restored_runtime.cycle_state is LaundryCycleState.IDLE
     assert restored_runtime.last_unloaded_at == unloaded_at
 
+
 @pytest.mark.parametrize(
     ("corrupt_field", "expected_laundry_present"),
     [
@@ -376,9 +330,7 @@ async def test_naive_snapshot_timestamp_does_not_block_entry_setup(
     ).as_storage_dict()
     stored[corrupt_field] = "2026-01-01T00:00:00"
 
-    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(
-        {entry.entry_id: stored}
-    )
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save({entry.entry_id: stored})
 
     # Recovery must not fabricate any public lifecycle event.
     emitted: list[str] = []
@@ -458,9 +410,7 @@ async def test_corrupt_optional_unload_time_preserves_active_cycle_and_history(
         last_cycle_energy_unit="kWh",
     ).as_storage_dict()
     stored["last_unloaded_at"] = bad_unload_time
-    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(
-        {entry.entry_id: stored}
-    )
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save({entry.entry_id: stored})
 
     await _async_add_and_setup_entry(hass, entry)
 
@@ -484,9 +434,7 @@ async def test_corrupt_optional_types_restore_cycle_without_fabricating_proof(
     energy_entity = f"sensor.{prefix}_energy"
     # Deliberately use a string matching the old coerced integer unit.
     # Even such a live value cannot legitimize a corrupt stored unit.
-    hass.states.async_set(
-        energy_entity, "126.0", {ATTR_UNIT_OF_MEASUREMENT: "123"}
-    )
+    hass.states.async_set(energy_entity, "126.0", {ATTR_UNIT_OF_MEASUREMENT: "123"})
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Washer With Corrupt Optional Types",
@@ -527,9 +475,7 @@ async def test_corrupt_optional_types_restore_cycle_without_fabricating_proof(
         last_cycle_energy=True,
         heating_power_threshold_w=True,
     )
-    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(
-        {entry.entry_id: stored}
-    )
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save({entry.entry_id: stored})
 
     emitted: list[str] = []
     for event_name in (
@@ -588,9 +534,7 @@ async def test_corrupt_optional_types_restore_cycle_without_fabricating_proof(
     assert runtime.heating_state is HeatingState.UNKNOWN
 
     # No fabricated consumption when the original unit is unknown.
-    assert runtime.async_set_cycle_state(
-        LaundryCycleState.FINISHED, "test_finished"
-    )
+    assert runtime.async_set_cycle_state(LaundryCycleState.FINISHED, "test_finished")
     await hass.async_block_till_done()
     assert runtime.last_cycle_energy is None
     assert runtime.last_cycle_energy_unit is None
@@ -601,7 +545,8 @@ def _corruption_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name in {
+        if record.name
+        in {
             "custom_components.laundry_monitor.runtime",
             "custom_components.laundry_monitor.storage",
         }
@@ -622,16 +567,16 @@ def _corruption_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
         ("bad_entry", ("snapshot",), LaundryCycleState.IDLE),
         ("null_entry", ("snapshot",), LaundryCycleState.IDLE),
         ("bad_root", ("top-level payload",), LaundryCycleState.IDLE),
-        (
-            "bad_timing", ("last_state_change",), LaundryCycleState.IDLE
-        ),
-        (
-            "missing_start", ("cycle_started_at",), LaundryCycleState.IDLE
-        ),
+        ("bad_timing", ("last_state_change",), LaundryCycleState.IDLE),
+        ("missing_start", ("cycle_started_at",), LaundryCycleState.IDLE),
         (
             "partial",
-            ("heating_power_threshold_w", "last_cycle_energy",
-             "last_unloaded_at", "spin_evidence_timestamps"),
+            (
+                "heating_power_threshold_w",
+                "last_cycle_energy",
+                "last_unloaded_at",
+                "spin_evidence_timestamps",
+            ),
             LaundryCycleState.RUNNING,
         ),
     ],
@@ -714,8 +659,11 @@ async def test_snapshot_recovery_corruption_observability(
 
     emitted: list[str] = []
     for event_name in (
-        EVENT_CYCLE_STARTED, EVENT_FINAL_SPIN_DETECTED, EVENT_CYCLE_FINISHED,
-        EVENT_MACHINE_UNLOADED, EVENT_STATE_CHANGED,
+        EVENT_CYCLE_STARTED,
+        EVENT_FINAL_SPIN_DETECTED,
+        EVENT_CYCLE_FINISHED,
+        EVENT_MACHINE_UNLOADED,
+        EVENT_STATE_CHANGED,
     ):
         hass.bus.async_listen(
             event_name, lambda event: emitted.append(event.event_type)

@@ -80,9 +80,7 @@ DEFAULT_OPTIONS = {
     CONF_HYBRID_SPIN_ENABLED: DEFAULT_HYBRID_SPIN_ENABLED,
     CONF_HYBRID_SPIN_REQUIRED_EVENTS: DEFAULT_HYBRID_SPIN_REQUIRED_EVENTS,
     CONF_FINISH_CONFIRMATION: DEFAULT_FINISH_CONFIRMATION,
-    CONF_RUNNING_FINISH_CONFIRMATION: (
-        DEFAULT_RUNNING_FINISH_CONFIRMATION
-    ),
+    CONF_RUNNING_FINISH_CONFIRMATION: (DEFAULT_RUNNING_FINISH_CONFIRMATION),
     CONF_ARMING_TIMEOUT: DEFAULT_ARMING_TIMEOUT,
     CONF_FINISHED_RETENTION: DEFAULT_FINISHED_RETENTION,
     CONF_POWER_UNAVAILABLE_GRACE: DEFAULT_POWER_UNAVAILABLE_GRACE,
@@ -192,6 +190,7 @@ async def test_activity_threshold_cannot_exceed_start_threshold(
     }
     assert entry.options == {}
 
+
 async def test_electrical_coverage_cannot_exceed_window(
     hass: HomeAssistant,
     enable_custom_integrations: None,
@@ -211,8 +210,7 @@ async def test_electrical_coverage_cannot_exceed_window(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {
-        CONF_ELECTRICAL_SPIN_MIN_COVERAGE:
-            "electrical_spin_coverage_above_window"
+        CONF_ELECTRICAL_SPIN_MIN_COVERAGE: "electrical_spin_coverage_above_window"
     }
 
 
@@ -256,6 +254,7 @@ async def test_hybrid_requires_power_threshold(
     assert result["errors"] == {
         CONF_HYBRID_SPIN_ENABLED: "hybrid_spin_requires_power_threshold"
     }
+
 
 async def test_hybrid_requires_heating_threshold(
     hass: HomeAssistant,
@@ -346,6 +345,7 @@ async def test_heated_cycle_min_cannot_be_below_spin_min(
         CONF_HEATED_CYCLE_MIN_TIME: "heated_cycle_min_below_spin_min"
     }
 
+
 async def test_hybrid_events_must_be_reduced(
     hass: HomeAssistant,
     enable_custom_integrations: None,
@@ -432,22 +432,17 @@ async def test_current_threshold_is_shown_only_when_configured(
     """Test current threshold follows the optional source selection."""
     power_only = _create_entry()
     power_only.add_to_hass(hass)
-    result = await hass.config_entries.options.async_init(
-        power_only.entry_id
-    )
+    result = await hass.config_entries.options.async_init(power_only.entry_id)
     assert CONF_CURRENT_ACTIVITY_THRESHOLD not in {
         marker.schema for marker in result["data_schema"].schema
     }
 
     current_entry = _create_entry(with_current=True)
     current_entry.add_to_hass(hass)
-    result = await hass.config_entries.options.async_init(
-        current_entry.entry_id
-    )
+    result = await hass.config_entries.options.async_init(current_entry.entry_id)
     defaults = result["data_schema"]({})
     assert (
-        defaults[CONF_CURRENT_ACTIVITY_THRESHOLD]
-        == DEFAULT_CURRENT_ACTIVITY_THRESHOLD
+        defaults[CONF_CURRENT_ACTIVITY_THRESHOLD] == DEFAULT_CURRENT_ACTIVITY_THRESHOLD
     )
 
 
@@ -476,7 +471,4 @@ async def test_current_threshold_is_saved_and_loaded(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_CURRENT_ACTIVITY_THRESHOLD] == 0.2
-    assert (
-        entry.runtime_data.activity_detector.current_activity_threshold
-        == 0.2
-    )
+    assert entry.runtime_data.activity_detector.current_activity_threshold == 0.2

@@ -14,10 +14,7 @@ from custom_components.laundry_monitor.sensor import (
 
 def test_sensor_descriptions_use_typed_home_assistant_constants() -> None:
     """Test units and state classes use Home Assistant enums."""
-    descriptions = {
-        description.key: description
-        for description in SENSOR_DESCRIPTIONS
-    }
+    descriptions = {description.key: description for description in SENSOR_DESCRIPTIONS}
 
     current_power = descriptions["current_power"]
     assert current_power.native_unit_of_measurement is UnitOfPower.WATT
@@ -30,8 +27,7 @@ def test_sensor_descriptions_use_typed_home_assistant_constants() -> None:
     assert duration.entity_registry_enabled_default is False
 
     assert (
-        descriptions["final_spin_confidence"].native_unit_of_measurement
-        == PERCENTAGE
+        descriptions["final_spin_confidence"].native_unit_of_measurement == PERCENTAGE
     )
     assert (
         descriptions["finish_remaining"].native_unit_of_measurement

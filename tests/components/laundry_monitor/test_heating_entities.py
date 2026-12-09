@@ -14,9 +14,7 @@ from custom_components.laundry_monitor.sensor import SENSOR_DESCRIPTIONS
 
 def _sensor_description(key: str):
     return next(
-        description
-        for description in SENSOR_DESCRIPTIONS
-        if description.key == key
+        description for description in SENSOR_DESCRIPTIONS if description.key == key
     )
 
 
@@ -51,9 +49,7 @@ def test_heating_active_binary_sensor_description() -> None:
     assert description.entity_registry_enabled_default is False
     assert description.device_class is None
 
-    runtime = SimpleNamespace(
-        heating_detector=SimpleNamespace(heating_active=True)
-    )
+    runtime = SimpleNamespace(heating_detector=SimpleNamespace(heating_active=True))
     assert description.value_fn(runtime) is True
 
     runtime.heating_detector.heating_active = False

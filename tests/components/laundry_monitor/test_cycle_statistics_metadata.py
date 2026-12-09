@@ -14,18 +14,12 @@ from custom_components.laundry_monitor.sensor import (
 
 def test_duration_statistics_use_duration_metadata() -> None:
     """Test duration sensors use typed Home Assistant metadata."""
-    descriptions = {
-        description.key: description
-        for description in SENSOR_DESCRIPTIONS
-    }
+    descriptions = {description.key: description for description in SENSOR_DESCRIPTIONS}
 
     for key in ("current_cycle_duration", "last_cycle_duration"):
         description = descriptions[key]
         assert description.device_class is SensorDeviceClass.DURATION
-        assert (
-            description.native_unit_of_measurement
-            is UnitOfTime.SECONDS
-        )
+        assert description.native_unit_of_measurement is UnitOfTime.SECONDS
         assert description.state_class is SensorStateClass.MEASUREMENT
 
 

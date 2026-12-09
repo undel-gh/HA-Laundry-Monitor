@@ -83,8 +83,7 @@ class SpinDetector:
         self._prune(now)
 
         new_evidence = (
-            vibration_active is True
-            and self._previous_vibration_active is not True
+            vibration_active is True and self._previous_vibration_active is not True
         )
         self._previous_vibration_active = vibration_active
 
@@ -94,13 +93,11 @@ class SpinDetector:
 
         activity_recent = activity_detected or (
             last_activity is not None
-            and now - last_activity
-            <= timedelta(seconds=self.activity_max_age_seconds)
+            and now - last_activity <= timedelta(seconds=self.activity_max_age_seconds)
         )
         cycle_mature = (
             cycle_started_at is not None
-            and now - cycle_started_at
-            >= timedelta(seconds=self.min_cycle_seconds)
+            and now - cycle_started_at >= timedelta(seconds=self.min_cycle_seconds)
         )
 
         evidence_count = len(self._evidence)
@@ -111,16 +108,13 @@ class SpinDetector:
 
         # Confidence is diagnostic only. It deliberately remains below 1.0
         # until both contextual gates are satisfied.
-        context_factor = (
-            (0.5 if activity_recent else 0.0)
-            + (0.5 if cycle_mature else 0.0)
+        context_factor = (0.5 if activity_recent else 0.0) + (
+            0.5 if cycle_mature else 0.0
         )
         confidence = round(evidence_ratio * context_factor, 3)
 
         detected = (
-            activity_recent
-            and cycle_mature
-            and evidence_count >= self.required_events
+            activity_recent and cycle_mature and evidence_count >= self.required_events
         )
 
         return SpinEvaluation(
@@ -128,9 +122,7 @@ class SpinDetector:
             confidence=confidence,
             evidence_count=evidence_count,
             new_evidence=new_evidence,
-            latest_evidence_at=(
-                self._evidence[-1] if self._evidence else None
-            ),
+            latest_evidence_at=(self._evidence[-1] if self._evidence else None),
             activity_recent=activity_recent,
             cycle_mature=cycle_mature,
         )
@@ -256,12 +248,8 @@ class ElectricalSpinCandidateDetector:
             self.current_rolling_median,
             self.current_coverage_seconds,
         ) = self._rolling_median(self._current_samples, now)
-        self.power_source_fresh = self._source_is_fresh(
-            self._power_samples, now
-        )
-        self.current_source_fresh = self._source_is_fresh(
-            self._current_samples, now
-        )
+        self.power_source_fresh = self._source_is_fresh(self._power_samples, now)
+        self.current_source_fresh = self._source_is_fresh(self._current_samples, now)
 
         power_ready = (
             self.power_threshold_w is not None
@@ -270,8 +258,7 @@ class ElectricalSpinCandidateDetector:
             and self.power_coverage_seconds >= self.min_coverage_seconds
         )
         new_candidate = bool(
-            power_ready
-            and self.power_rolling_median >= self.power_threshold_w
+            power_ready and self.power_rolling_median >= self.power_threshold_w
         )
 
         if (
@@ -334,10 +321,7 @@ class ElectricalSpinCandidateDetector:
             if first_valid_until > cutoff:
                 break
             samples.popleft()
-        if (
-            len(samples) == 1
-            and samples[0][0] + max_age <= cutoff
-        ):
+        if len(samples) == 1 and samples[0][0] + max_age <= cutoff:
             samples.clear()
 
     def _rolling_median(
@@ -355,11 +339,7 @@ class ElectricalSpinCandidateDetector:
 
         for index, (sample_time, value) in enumerate(samples):
             start = max(sample_time, cutoff)
-            next_update = (
-                samples[index + 1][0]
-                if index + 1 < len(samples)
-                else now
-            )
+            next_update = samples[index + 1][0] if index + 1 < len(samples) else now
             end = min(
                 next_update,
                 now,
@@ -390,6 +370,5 @@ class ElectricalSpinCandidateDetector:
         """Return whether the source has a recent observed update."""
         return bool(
             samples
-            and now - samples[-1][0]
-            <= timedelta(seconds=self.max_source_age_seconds)
+            and now - samples[-1][0] <= timedelta(seconds=self.max_source_age_seconds)
         )

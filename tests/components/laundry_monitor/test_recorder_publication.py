@@ -69,14 +69,10 @@ def test_unchanged_sensor_notifications_do_not_write_ha_state() -> None:
 def test_binary_sensor_updates_only_on_its_own_value_change() -> None:
     """The running flag changes on RUNNING, not every detector update."""
     runtime = _runtime(cycle_state=LaundryCycleState.IDLE)
-    entity = LaundryMonitorBinarySensor(
-        runtime, _binary_description("running")
-    )
+    entity = LaundryMonitorBinarySensor(runtime, _binary_description("running"))
     entity._last_published_signature = entity._runtime_state_signature()
 
-    with patch.object(
-        LaundryMonitorBinarySensor, "async_write_ha_state"
-    ) as write:
+    with patch.object(LaundryMonitorBinarySensor, "async_write_ha_state") as write:
         entity._handle_runtime_update()
         write.assert_not_called()
 
@@ -137,9 +133,7 @@ def test_legacy_duration_publishes_only_on_cycle_boundaries() -> None:
 def test_cycle_start_sensor_tracks_only_active_cycles() -> None:
     """One timestamp replaces repeated duration state publications."""
     start = datetime(2026, 11, 12, 12, 0, tzinfo=UTC)
-    runtime = _runtime(
-        cycle_state=LaundryCycleState.IDLE, cycle_started_at=None
-    )
+    runtime = _runtime(cycle_state=LaundryCycleState.IDLE, cycle_started_at=None)
     sensor = LaundryMonitorSensor(runtime, _sensor_description("cycle_started_at"))
     assert sensor.native_value is None
     assert sensor.entity_description.entity_registry_enabled_default is True
@@ -161,9 +155,7 @@ def test_cycle_start_sensor_tracks_only_active_cycles() -> None:
 def test_dynamic_energy_unit_change_is_not_suppressed() -> None:
     """The same numeric value in a different unit is a real state change."""
     runtime = _runtime(last_cycle_energy=2.5, last_cycle_energy_unit="kWh")
-    sensor = LaundryMonitorSensor(
-        runtime, _sensor_description("last_cycle_energy")
-    )
+    sensor = LaundryMonitorSensor(runtime, _sensor_description("last_cycle_energy"))
     sensor._last_published_signature = sensor._runtime_state_signature()
 
     with patch.object(LaundryMonitorSensor, "async_write_ha_state") as write:

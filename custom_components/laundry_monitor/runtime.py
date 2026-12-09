@@ -513,8 +513,7 @@ class LaundryMonitorRuntime:
         return round(
             max(
                 (
-                    dt_util.utcnow()
-                    - self.spin_electrical_candidate_since
+                    dt_util.utcnow() - self.spin_electrical_candidate_since
                 ).total_seconds(),
                 0.0,
             ),
@@ -561,8 +560,7 @@ class LaundryMonitorRuntime:
         return tuple(
             entity_id
             for key in keys
-            if isinstance((entity_id := self.entry.data.get(key)), str)
-            and entity_id
+            if isinstance((entity_id := self.entry.data.get(key)), str) and entity_id
         )
 
     async def async_start(self) -> None:
@@ -655,21 +653,13 @@ class LaundryMonitorRuntime:
             last_cycle_energy=self.last_cycle_energy,
             last_cycle_energy_unit=self.last_cycle_energy_unit,
             final_spin_detected=self.final_spin_detected,
-            heating_detected=(
-                self.heating_state is HeatingState.DETECTED
-            ),
+            heating_detected=(self.heating_state is HeatingState.DETECTED),
             heating_detected_at=self.heating_detector.detected_at,
-            heating_not_seen=(
-                self.heating_state is HeatingState.NOT_SEEN
-            ),
+            heating_not_seen=(self.heating_state is HeatingState.NOT_SEEN),
             heating_detector_version=HEATING_CONTEXT_PERSISTENCE_VERSION,
             heating_power_threshold_w=self.heating_detector.power_threshold_w,
-            heating_confirmation_seconds=(
-                self.heating_detector.confirmation_seconds
-            ),
-            heating_observation_seconds=(
-                self.heating_detector.observation_seconds
-            ),
+            heating_confirmation_seconds=(self.heating_detector.confirmation_seconds),
+            heating_observation_seconds=(self.heating_detector.observation_seconds),
             heating_max_source_age_seconds=(
                 self.heating_detector.max_source_age_seconds
             ),
@@ -686,8 +676,7 @@ class LaundryMonitorRuntime:
         return bool(
             snapshot.heating_not_seen
             and self.heating_detector.power_threshold_w is not None
-            and snapshot.heating_detector_version
-            == HEATING_CONTEXT_PERSISTENCE_VERSION
+            and snapshot.heating_detector_version == HEATING_CONTEXT_PERSISTENCE_VERSION
             and snapshot.heating_power_threshold_w
             == self.heating_detector.power_threshold_w
             and snapshot.heating_confirmation_seconds
@@ -710,9 +699,7 @@ class LaundryMonitorRuntime:
 
     async def _async_restore_snapshot(self) -> None:
         """Restore a snapshot using the configured recovery policy."""
-        result = await self.state_store.async_get_for_recovery(
-            self.entry.entry_id
-        )
+        result = await self.state_store.async_get_for_recovery(self.entry.entry_id)
         snapshot = result.snapshot
         if snapshot is None:
             if result.invalid_fields:
@@ -813,9 +800,7 @@ class LaundryMonitorRuntime:
             and not active_cycle_restored
         )
         self.final_spin_detected = (
-            False
-            if discarded_active_cycle
-            else snapshot.final_spin_detected
+            False if discarded_active_cycle else snapshot.final_spin_detected
         )
 
         restored_evidence_count = 0
@@ -835,13 +820,8 @@ class LaundryMonitorRuntime:
         self.electrical_spin_detector.reset()
         self.heating_detector.reset()
         if active_cycle_restored and snapshot.heating_detected:
-            self.heating_detector.restore_detected(
-                snapshot.heating_detected_at
-            )
-        elif (
-            active_cycle_restored
-            and self._persisted_not_seen_is_compatible(snapshot)
-        ):
+            self.heating_detector.restore_detected(snapshot.heating_detected_at)
+        elif active_cycle_restored and self._persisted_not_seen_is_compatible(snapshot):
             self.heating_detector.restore_not_seen()
 
         self.final_spin_confidence = 0.0
@@ -894,9 +874,7 @@ class LaundryMonitorRuntime:
         if self.cycle_state is LaundryCycleState.ARMED:
             self._schedule_arming_timeout(from_timestamp=self.last_state_change)
         elif self.cycle_state is LaundryCycleState.FINISHED:
-            self._schedule_finished_retention(
-                from_timestamp=self.last_state_change
-            )
+            self._schedule_finished_retention(from_timestamp=self.last_state_change)
 
         if self.cycle_state in _FINISH_EVALUATION_STATES:
             self._start_cycle_statistics_updates()
@@ -914,9 +892,7 @@ class LaundryMonitorRuntime:
             self.power,
             self.current,
             power_updated=True,
-            current_updated=bool(
-                self.entry.data.get(CONF_CURRENT_SENSOR)
-            ),
+            current_updated=bool(self.entry.data.get(CONF_CURRENT_SENSOR)),
         )
         self.spin_detector.reset(vibration_active=self.vibration_active)
         # Startup state reads can be arbitrarily old. Do not mark them fresh;
@@ -1083,16 +1059,12 @@ class LaundryMonitorRuntime:
         if evaluation.start_candidate:
             self._schedule_start_confirmation()
         else:
-            self._cancel_pending_start_confirmation(
-                "power below start threshold"
-            )
+            self._cancel_pending_start_confirmation("power below start threshold")
             if (
                 self.cycle_state is LaundryCycleState.FINISHED
                 and not self.tracking_enabled
             ):
-                self._schedule_finished_retention(
-                    from_timestamp=self.last_state_change
-                )
+                self._schedule_finished_retention(from_timestamp=self.last_state_change)
 
     @callback
     def _handle_current_update(self) -> None:
@@ -1112,9 +1084,7 @@ class LaundryMonitorRuntime:
             evaluation.current_activity_detected is True
             and self.cycle_state in _FINISH_EVALUATION_STATES
         ):
-            self._reset_finish_detection(
-                "meaningful current activity detected"
-            )
+            self._reset_finish_detection("meaningful current activity detected")
 
     @callback
     def _handle_door_update(self, old_door_open: bool | None) -> None:
@@ -1130,13 +1100,8 @@ class LaundryMonitorRuntime:
             )
             return
 
-        if (
-            self.door_open is True
-            and self.cycle_state is LaundryCycleState.ARMED
-        ):
-            self._cancel_pending_start_confirmation(
-                "door opened before cycle start"
-            )
+        if self.door_open is True and self.cycle_state is LaundryCycleState.ARMED:
+            self._cancel_pending_start_confirmation("door opened before cycle start")
             self.async_set_cycle_state(
                 LaundryCycleState.IDLE,
                 REASON_DOOR_OPENED_BEFORE_START,
@@ -1298,13 +1263,8 @@ class LaundryMonitorRuntime:
         from_timestamp: datetime | None = None,
     ) -> None:
         """Schedule finished-to-idle when Laundry Tracking is disabled."""
-        self._cancel_pending_finished_retention(
-            "finished retention rescheduled"
-        )
-        if (
-            self.tracking_enabled
-            or self.cycle_state is not LaundryCycleState.FINISHED
-        ):
+        self._cancel_pending_finished_retention("finished retention rescheduled")
+        if self.tracking_enabled or self.cycle_state is not LaundryCycleState.FINISHED:
             return
 
         delay = float(self.finished_retention_seconds)
@@ -1346,10 +1306,7 @@ class LaundryMonitorRuntime:
     @callback
     def _reset_finished_without_tracking(self) -> None:
         """Return finished to idle only when explicit tracking is disabled."""
-        if (
-            self.tracking_enabled
-            or self.cycle_state is not LaundryCycleState.FINISHED
-        ):
+        if self.tracking_enabled or self.cycle_state is not LaundryCycleState.FINISHED:
             return
 
         # A start confirmation already in progress takes precedence over the
@@ -1394,8 +1351,7 @@ class LaundryMonitorRuntime:
             return
 
         _LOGGER.debug(
-            "Scheduled power-unavailable grace period for entry %s (%s): "
-            "delay=%ss",
+            "Scheduled power-unavailable grace period for entry %s (%s): delay=%ss",
             self.entry.entry_id,
             self.name,
             self.power_unavailable_grace_seconds,
@@ -1411,8 +1367,7 @@ class LaundryMonitorRuntime:
         """Enter error when required power data stayed unavailable."""
         self._cancel_power_unavailable = None
         _LOGGER.debug(
-            "Power-unavailable grace period elapsed for entry %s (%s): "
-            "power=%s",
+            "Power-unavailable grace period elapsed for entry %s (%s): power=%s",
             self.entry.entry_id,
             self.name,
             self.power,
@@ -1433,8 +1388,7 @@ class LaundryMonitorRuntime:
             self._cancel_power_unavailable()
             self._cancel_power_unavailable = None
             _LOGGER.debug(
-                "Cancelled power-unavailable grace period for entry "
-                "%s (%s): %s",
+                "Cancelled power-unavailable grace period for entry %s (%s): %s",
                 self.entry.entry_id,
                 self.name,
                 reason,
@@ -1500,8 +1454,7 @@ class LaundryMonitorRuntime:
 
         if result.status is TransitionStatus.NO_CHANGE:
             _LOGGER.debug(
-                "Ignored no-op transition for entry %s (%s): "
-                "state=%s, reason=%s",
+                "Ignored no-op transition for entry %s (%s): state=%s, reason=%s",
                 self.entry.entry_id,
                 self.name,
                 new_state.value,
@@ -1539,8 +1492,7 @@ class LaundryMonitorRuntime:
 
         old_state = result.old_state
         _LOGGER.debug(
-            "Applied cycle-state transition for entry %s (%s): "
-            "%s -> %s, reason=%s",
+            "Applied cycle-state transition for entry %s (%s): %s -> %s, reason=%s",
             self.entry.entry_id,
             self.name,
             old_state.value,
@@ -1761,8 +1713,7 @@ class LaundryMonitorRuntime:
 
         unloaded_at = dt_util.utcnow()
         _LOGGER.debug(
-            "Laundry marked unloaded for entry %s (%s): state=%s, "
-            "timestamp=%s",
+            "Laundry marked unloaded for entry %s (%s): state=%s, timestamp=%s",
             self.entry.entry_id,
             self.name,
             self.cycle_state.value,
@@ -1812,11 +1763,10 @@ class LaundryMonitorRuntime:
             power_updated=power_updated,
             now=now or dt_util.utcnow(),
         )
-        if (
-            previous_state is not evaluation.state
-            and evaluation.state
-            in {HeatingState.NOT_SEEN, HeatingState.DETECTED}
-        ):
+        if previous_state is not evaluation.state and evaluation.state in {
+            HeatingState.NOT_SEEN,
+            HeatingState.DETECTED,
+        }:
             self._schedule_snapshot_save()
         _LOGGER.debug(
             "Heating context for entry %s (%s): state=%s, active=%s, "
@@ -2091,8 +2041,7 @@ class LaundryMonitorRuntime:
         """Re-evaluate finish conditions after the confirmation period."""
         self._cancel_finish_confirmation = None
         _LOGGER.debug(
-            "Finish confirmation timer elapsed for entry %s (%s): "
-            "state=%s",
+            "Finish confirmation timer elapsed for entry %s (%s): state=%s",
             self.entry.entry_id,
             self.name,
             self.cycle_state.value,
@@ -2140,9 +2089,7 @@ class LaundryMonitorRuntime:
             quiet_since,
             confirmation_seconds,
         )
-        self._cancel_pending_finish_confirmation(
-            "finish conditions confirmed"
-        )
+        self._cancel_pending_finish_confirmation("finish conditions confirmed")
         if not self.async_set_cycle_state(
             LaundryCycleState.FINISHED,
             reason,
@@ -2157,9 +2104,7 @@ class LaundryMonitorRuntime:
                 "old_state": old_state.value,
                 "new_state": LaundryCycleState.FINISHED.value,
                 "quiet_since": (
-                    quiet_since.isoformat()
-                    if quiet_since is not None
-                    else None
+                    quiet_since.isoformat() if quiet_since is not None else None
                 ),
                 "confirmation_seconds": confirmation_seconds,
                 "timestamp": now.isoformat(),
@@ -2212,10 +2157,7 @@ class LaundryMonitorRuntime:
 
 def _state_is_available(state: State | None) -> bool:
     """Return whether a source entity has a usable HA state."""
-    return (
-        state is not None
-        and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
-    )
+    return state is not None and state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
 def _state_as_bool(state: State | None) -> bool | None:

@@ -62,7 +62,8 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
     ("facts", "expected"),
     [
         pytest.param(
-            {}, ("hybrid", "reduced", "confirmed_hybrid_reduced"),
+            {},
+            ("hybrid", "reduced", "confirmed_hybrid_reduced"),
             id="mature-not-seen-reduced-hybrid",
         ),
         pytest.param(
@@ -173,11 +174,7 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
             id="early-not-seen-requires-full-evidence",
         ),
         pytest.param(
-            {
-                "evaluation": _evaluation(
-                    detected=False, count=3, mature=False
-                )
-            },
+            {"evaluation": _evaluation(detected=False, count=3, mature=False)},
             ("hybrid", "fast_non_heated", "confirmed_fast_non_heated"),
             id="early-fast-not-seen-three-edges",
         ),
@@ -230,9 +227,8 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
         pytest.param(
             {
                 "heating_state": HeatingState.DETECTED,
-                "electrical_candidate_since": NOW - timedelta(
-                    seconds=44, milliseconds=999
-                ),
+                "electrical_candidate_since": NOW
+                - timedelta(seconds=44, milliseconds=999),
             },
             (None, None, "heated_electrical_candidate_immature"),
             id="heated-candidate-just-below-45-seconds-fr059",
@@ -251,7 +247,8 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
                 "evaluation": _evaluation(edge=None),
             },
             (
-                None, None,
+                None,
+                None,
                 "heated_cycle_requires_fresh_vibration_after_electrical_candidate",
             ),
             id="heated-no-latest-edge-fr060",
@@ -259,12 +256,11 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
         pytest.param(
             {
                 "heating_state": HeatingState.DETECTED,
-                "evaluation": _evaluation(
-                    edge=NOW - timedelta(seconds=61)
-                ),
+                "evaluation": _evaluation(edge=NOW - timedelta(seconds=61)),
             },
             (
-                None, None,
+                None,
+                None,
                 "heated_cycle_requires_fresh_vibration_after_electrical_candidate",
             ),
             id="heated-vibration-before-current-candidate-fr060",
@@ -273,12 +269,14 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
             {
                 "heating_state": HeatingState.DETECTED,
                 "evaluation": _evaluation(
-                    detected=True, count=3,
+                    detected=True,
+                    count=3,
                     edge=NOW - timedelta(seconds=61),
                 ),
             },
             (
-                None, None,
+                None,
+                None,
                 "heated_cycle_requires_fresh_vibration_after_electrical_candidate",
             ),
             id="heated-full-evidence-still-needs-fresh-edge-fr058-fr060",
@@ -286,9 +284,7 @@ def _inputs(**overrides: object) -> SpinDecisionInputs:
         pytest.param(
             {
                 "heating_state": HeatingState.DETECTED,
-                "evaluation": _evaluation(
-                    edge=NOW - timedelta(seconds=45)
-                ),
+                "evaluation": _evaluation(edge=NOW - timedelta(seconds=45)),
                 "electrical_candidate_since": NOW - timedelta(seconds=45),
             },
             ("hybrid", "reduced", "confirmed_hybrid_reduced"),
@@ -342,9 +338,7 @@ def test_decision_is_immutable_deterministic_and_has_no_detector_effect() -> Non
     assert first == second
     assert inputs == original
     assert evaluation.evidence_count == 3
-    assert first == SpinDecision(
-        "hybrid", "reduced", "confirmed_hybrid_reduced"
-    )
+    assert first == SpinDecision("hybrid", "reduced", "confirmed_hybrid_reduced")
 
     with pytest.raises(FrozenInstanceError):
         inputs.hybrid_enabled = False  # type: ignore[misc]

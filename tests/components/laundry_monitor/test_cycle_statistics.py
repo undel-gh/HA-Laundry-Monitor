@@ -73,9 +73,7 @@ async def _async_setup_entry(
             "binary_sensor.washing_machine_vibration",
             STATE_OFF,
         )
-        data[CONF_VIBRATION_SENSOR] = (
-            "binary_sensor.washing_machine_vibration"
-        )
+        data[CONF_VIBRATION_SENSOR] = "binary_sensor.washing_machine_vibration"
 
     if include_energy:
         hass.states.async_set(
@@ -106,9 +104,7 @@ async def test_cycle_start_timestamp_and_duration_statistics(
     entry = await _async_setup_entry(hass)
     runtime = entry.runtime_data
     start_entity_id = _entity_id(hass, "sensor", entry, "cycle_started_at")
-    duration_entity_id = _entity_id(
-        hass, "sensor", entry, "current_cycle_duration"
-    )
+    duration_entity_id = _entity_id(hass, "sensor", entry, "current_cycle_duration")
     registry = er.async_get(hass)
 
     initial = hass.states.get(start_entity_id)
@@ -116,15 +112,10 @@ async def test_cycle_start_timestamp_and_duration_statistics(
     assert initial.state == "unknown"
     duration_registry_entry = registry.async_get(duration_entity_id)
     assert duration_registry_entry is not None
-    assert (
-        duration_registry_entry.disabled_by
-        is er.RegistryEntryDisabler.INTEGRATION
-    )
+    assert duration_registry_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert hass.states.get(duration_entity_id) is None
 
-    assert runtime.async_set_cycle_state(
-        LaundryCycleState.RUNNING, "test_started"
-    )
+    assert runtime.async_set_cycle_state(LaundryCycleState.RUNNING, "test_started")
     await hass.async_block_till_done()
 
     started = hass.states.get(start_entity_id)
@@ -150,9 +141,7 @@ async def test_cycle_start_timestamp_and_duration_statistics(
 
     # Backdate only for finalization testing, after the no-republish check.
     runtime.cycle_started_at = dt_util.utcnow() - timedelta(seconds=65)
-    assert runtime.async_set_cycle_state(
-        LaundryCycleState.FINISHED, "test_finished"
-    )
+    assert runtime.async_set_cycle_state(LaundryCycleState.FINISHED, "test_finished")
     await hass.async_block_till_done()
 
     completed = hass.states.get(start_entity_id)
@@ -213,8 +202,7 @@ async def test_cycle_energy_is_finalized_in_source_unit(
     assert energy_state is not None
     assert float(energy_state.state) == 0.82
     assert (
-        energy_state.attributes[ATTR_UNIT_OF_MEASUREMENT]
-        == UnitOfEnergy.KILO_WATT_HOUR
+        energy_state.attributes[ATTR_UNIT_OF_MEASUREMENT] == UnitOfEnergy.KILO_WATT_HOUR
     )
 
 
@@ -388,10 +376,9 @@ async def test_active_cycle_statistics_survive_real_store_reload(
         _entity_id(hass, "sensor", entry, "cycle_started_at")
     )
     assert restored_start is not None
-    assert (
-        dt_util.parse_datetime(restored_start.state)
-        == restored.cycle_started_at.replace(microsecond=0)
-    )
+    assert dt_util.parse_datetime(
+        restored_start.state
+    ) == restored.cycle_started_at.replace(microsecond=0)
 
     assert restored.async_set_cycle_state(
         LaundryCycleState.FINISHED,
@@ -401,14 +388,12 @@ async def test_active_cycle_statistics_survive_real_store_reload(
 
     assert restored.last_cycle_duration is not None
     assert restored.last_cycle_duration >= 3600
-    assert hass.states.get(
-        _entity_id(hass, "sensor", entry, "cycle_started_at")
-    ).state == "unknown"
-    assert restored.last_cycle_energy == 0.4
     assert (
-        restored.last_cycle_energy_unit
-        == UnitOfEnergy.KILO_WATT_HOUR
+        hass.states.get(_entity_id(hass, "sensor", entry, "cycle_started_at")).state
+        == "unknown"
     )
+    assert restored.last_cycle_energy == 0.4
+    assert restored.last_cycle_energy_unit == UnitOfEnergy.KILO_WATT_HOUR
 
 
 async def test_cycle_statistics_are_in_diagnostics(
