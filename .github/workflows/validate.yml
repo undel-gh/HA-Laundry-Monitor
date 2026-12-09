@@ -74,15 +74,8 @@ jobs:
           ruff_inventory --select TRY004 --ignore-noqa --output-format concise custom_components tests scripts || exit $?
           echo "::endgroup::"
 
-      - name: Inventory formatting differences (advisory findings)
-        run: |
-          status=0
-          ruff format --check custom_components tests scripts || status=$?
-          if [ "$status" -eq 1 ]; then
-            echo "::notice::Formatting differences remain; no files were changed."
-          elif [ "$status" -ne 0 ]; then
-            exit "$status"
-          fi
+      - name: Check formatting without changing files
+        run: ruff format --check custom_components tests scripts
 
       - name: Test documentation link checker
         run: python -m unittest discover -s scripts -p test_check_doc_links.py

@@ -4,14 +4,23 @@ This maintainer workflow supports [issue #42](https://github.com/undel-gh/HA-Lau
 
 ## Environment and required checks
 
-Use Python 3.14 and the same pinned tooling as the Validate workflow. Keep separate environments for each supported Core and fixture combination (minimum 2026.6.0, legacy 2026.10.4, current 2026.11.1). Never install both Home Assistant pytest fixture distributions in one environment. The required lint families E/W/F/I/UP and selected rules SIM102, SIM114, TRY004 are configured in `ruff.toml`; the workflow uses Ruff 0.16.8. No CI step writes fixes back to the repository.
+Use Python 3.14 and the same pinned tooling as the Validate workflow. Keep separate environments for each supported Core and fixture combination (minimum 2026.6.0, legacy 2026.10.4, current 2026.11.1). Never install both Home Assistant pytest fixture distributions in one environment. The required lint families E/W/F/I/UP and selected rules SIM102, SIM114, TRY004 are configured in `ruff.toml`; the workflow uses Ruff 0.16.8. Both lint and formatting are required within the existing `Ruff check` job. No CI step writes fixes back to the repository.
 
 ```sh
 python -m pip install ruff==0.16.8 markdown-it-py==4.0.0
 ruff check custom_components tests scripts
+ruff format --check custom_components tests scripts
 python -m unittest discover -s scripts -p test_check_doc_links.py
 python scripts/check_doc_links.py
 ```
+
+## Required read-only formatting (stage 6)
+
+Stage 5 applied the pinned Ruff 0.16.8 formatter mechanically in a separate PR (#55). The post-merge baseline is 54/54 Python files already formatted. The existing `Ruff check` job now runs `ruff format --check custom_components tests scripts` directly: exit 0 passes; any nonzero exit fails the job, including formatting differences (1) and tool failures. No exit-status override, `continue-on-error`, or write-mode formatter is used. The existing required check name is preserved; no new job or branch-protection change is needed.
+
+To repair formatting locally, use the same pinned Ruff version and run `ruff format custom_components tests scripts`, inspect the diff, then rerun the read-only checks above. Separate mechanical formatting from semantic changes when reviewing.
+
+The configured Python target is `py314`. Stage 5 formatting uses PEP 758 syntax for multiple exception types without an `as` clause (for example, `except ValueError, OverflowError:`). This syntax requires Python 3.14 or newer to parse. Use Python 3.14 for development, compilation and supported regression tests; do not assume the formatted source parses on Python 3.13 or older. The supported Home Assistant floor remains Core 2026.6.0; this is not a new supported-runtime requirement.
 
 ## Baseline and additional advisory inventory
 
@@ -37,10 +46,9 @@ for scope in custom_components tests scripts; do
 done
 # Make documented TRY004 exceptions visible; findings here are advisory.
 ruff_inventory --select TRY004 --ignore-noqa --output-format concise custom_components tests scripts || exit $?
-ruff format --check custom_components tests scripts
 ```
 
-The lint inventory runs in Bash. Its wrapper accepts only exit codes 0 (clean) and 1 (findings); any other nonzero status is propagated and terminates the inventory. No `--exit-zero` override is used. Formatter exit status 1 reports an unformatted baseline; other nonzero statuses fail the CI step. These commands do not fix files. I (import sorting), UP (Python modernization), SIM102, SIM114 and TRY004 are required. The rest of the SIM and TRY families remain advisory. The inventory continues to show E/W/F, I and UP separately for comparability with the stage 1 baseline. The stage 3 UP017 cleanup replaces only test uses of `timezone.utc` with the equivalent `datetime.UTC` alias (available since Python 3.11); the supported test matrix uses Python 3.14. Review each proposed rule and change before expanding the required selection. Prefer isolated mechanical import/format commits and review semantic modernization separately; do not use blanket unsafe fixes. Add a required read-only format gate only after the full scoped tree is clean. Preserve fixture behavior and all existing checks.
+The lint inventory runs in Bash. Its wrapper accepts only exit codes 0 (clean) and 1 (findings); any other nonzero status is propagated and terminates the inventory. No `--exit-zero` override is used. These inventory commands do not fix files. Formatting is checked separately by the required read-only step. I (import sorting), UP (Python modernization), SIM102, SIM114 and TRY004 are required. The rest of the SIM and TRY families remain advisory. The inventory continues to show E/W/F, I and UP separately for comparability with the stage 1 baseline. The stage 3 UP017 cleanup replaces only test uses of `timezone.utc` with the equivalent `datetime.UTC` alias (available since Python 3.11); the supported test matrix uses Python 3.14. Review each proposed rule and change before expanding the required selection. Prefer isolated mechanical import/format commits and review semantic modernization separately; do not use blanket unsafe fixes. The required read-only format gate was enabled only after the full scoped tree was clean in stage 5. Preserve fixture behavior and all existing checks.
 
 ## Selected SIM/TRY rules and exception disposition (stage 4)
 
