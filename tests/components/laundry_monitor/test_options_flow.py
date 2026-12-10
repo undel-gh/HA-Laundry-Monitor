@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import pytest
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.laundry_monitor.config_flow import _options_schema
 from custom_components.laundry_monitor.const import (
     CONF_ACTIVITY_THRESHOLD,
     CONF_ARMING_TIMEOUT,
@@ -476,3 +479,81 @@ async def test_current_threshold_is_saved_and_loaded(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_CURRENT_ACTIVITY_THRESHOLD] == 0.2
     assert entry.runtime_data.activity_detector.current_activity_threshold == 0.2
+
+
+# Ordered marker and selector contract from the accepted stage-1 schema.
+_OPTION_SCHEMA_CONTRACT = (
+    ("activity_threshold", True, (0.1, 10000, 0.1, "W")),
+    ("current_activity_threshold", True, (0.01, 100, 0.01, "A")),
+    ("start_threshold", True, (0.1, 10000, 0.1, "W")),
+    ("start_confirmation", True, (0, 600, 1, "s")),
+    ("spin_required_events", True, (1, 20, 1, None)),
+    ("spin_window", True, (1, 3600, 1, "s")),
+    ("spin_min_cycle_time", True, (0, 21600, 1, "s")),
+    ("spin_activity_max_age", True, (0, 3600, 1, "s")),
+    ("electrical_spin_window", True, (5, 600, 1, "s")),
+    ("electrical_spin_min_coverage", True, (1, 600, 1, "s")),
+    ("electrical_spin_max_source_age", True, (1, 600, 1, "s")),
+    ("electrical_spin_power_threshold", False, (0.1, 10000, 0.1, "W")),
+    ("electrical_spin_current_threshold", False, (0.01, 100, 0.01, "A")),
+    ("heating_power_threshold", False, (0.1, 10000, 0.1, "W")),
+    ("heating_confirmation", True, (1, 600, 1, "s")),
+    ("heating_observation", True, (1, 3600, 1, "s")),
+    ("heated_cycle_min_time", True, (0, 21600, 1, "s")),
+    ("hybrid_spin_enabled", True, None),
+    ("hybrid_spin_required_events", True, (1, 20, 1, None)),
+    ("finish_confirmation", True, (1, 3600, 1, "s")),
+    ("running_finish_confirmation", True, (60, 21600, 1, "s")),
+    ("arming_timeout", True, (0, 86400, 1, "s")),
+    ("finished_retention", True, (0, 86400, 1, "s")),
+    ("power_unavailable_grace", True, (0, 3600, 1, "s")),
+    ("snapshot_max_age", True, (3600, 604800, 1, "s")),
+)
+
+
+@pytest.mark.parametrize("with_current", [False, True])
+@pytest.mark.parametrize("saved", [False, True])
+def test_option_schema_contract(with_current: bool, saved: bool) -> None:
+    """Preserve order, marker types, defaults, suggestions and selectors."""
+    current_keys = {"current_activity_threshold", "electrical_spin_current_threshold"}
+    supplied = (
+        {
+            **CUSTOM_OPTIONS,
+            "current_activity_threshold": 0.2,
+            "electrical_spin_power_threshold": 119.9,
+            "electrical_spin_current_threshold": 0.7,
+            "heating_power_threshold": 1000.0,
+        }
+        if saved
+        else {}
+    )
+    defaults = {**DEFAULT_OPTIONS, "current_activity_threshold": 0.1, **supplied}
+    schema = _options_schema(supplied, current_sensor_configured=with_current)
+    expected = [
+        item
+        for item in _OPTION_SCHEMA_CONTRACT
+        if with_current or item[0] not in current_keys
+    ]
+    actual = list(schema.schema.items())
+    assert [marker.schema for marker, _ in actual] == [item[0] for item in expected]
+    for (marker, selector), (key, required, bounds) in zip(actual, expected, strict=True):
+        assert type(marker) is (vol.Required if required else vol.Optional)
+        if required:
+            assert marker.default() == defaults[key]
+        else:
+            assert marker.default is vol.UNDEFINED
+            assert marker.description == {"suggested_value": supplied.get(key)}
+        serialized = selector.serialize()["selector"]
+        if bounds is None:
+            assert set(serialized) == {"boolean"}
+        else:
+            minimum, maximum, step, unit = bounds
+            number = serialized["number"]
+            assert number["min"] == minimum
+            assert number["max"] == maximum
+            assert number["step"] == step
+            assert number["mode"] == "box"
+            assert number.get("unit_of_measurement") == unit
+    assert schema({}) == {
+        key: defaults[key] for key, required, _ in expected if required
+    }

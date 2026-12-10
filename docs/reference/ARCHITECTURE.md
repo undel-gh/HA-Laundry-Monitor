@@ -234,7 +234,7 @@ While heater-level operation is actively confirmed, the Spin Detector must rejec
 
 For heated hybrid confirmation, the electrical candidate is not usable immediately when it becomes active. It must survive an experimental 45-second maturity gate, and at least one retained vibration rising edge must belong temporally to the same candidate episode by occurring at or after its start. This temporal correlation is intended to reject short intermediate spins without introducing a second machine-specific power threshold.
 
-Window, coverage, freshness, electrical thresholds, heating threshold, and heating timing values are configurable. Architecture must not encode machine-specific field values as universal power/current/heating defaults.
+Window, coverage, freshness, electrical thresholds, heating threshold, and heating timing values are configurable. The existing `electrical_spin_max_source_age` option (default 30 s) supplies the same maximum observation age to electrical spin (power/current) and heating (power). Each detector retains its own coverage and freshness calculations. This shared setting is distinct from vibration activity age, source availability grace and snapshot age; the effective heating age remains part of the persisted NOT_SEEN compatibility fingerprint. Architecture must not encode machine-specific field values as universal power/current/heating defaults.
 
 The detector must not assume that the terminal spin sequence has a fixed duration or contains one uninterrupted spin. A validated terminal spin sequence may contain multiple spin stages and short pauses, and its duration may vary with program and load. Draining may begin while the drum is still rotating and may continue after the drum has fully stopped.
 

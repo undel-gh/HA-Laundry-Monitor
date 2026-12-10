@@ -549,7 +549,7 @@ Example defaults:
 | Spin activity max age | 120 s | Maximum age of meaningful electrical activity that may support spin evidence |
 | Electrical spin window | 30 s | Window for time-weighted electrical rolling statistics |
 | Electrical spin minimum coverage | 20 s | Minimum observed coverage before a power candidate may become valid |
-| Electrical spin maximum source age | 30 s | Maximum age of a real source update before it becomes stale |
+| Electrical spin maximum source age | 30 s | Shared maximum age of a real power/current update for electrical spin and of a real power update for heating observation; older observations are stale |
 | Electrical spin power threshold | unset | Machine-specific power threshold for the electrical candidate |
 | Electrical spin current threshold | unset | Optional machine-specific current corroboration threshold |
 | Heating power threshold | unset | Machine-specific sustained-power threshold used to identify heater operation |

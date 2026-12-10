@@ -236,7 +236,7 @@
           "spin_activity_max_age": "Maximum age of the last meaningful electrical activity that can support final-spin detection.",
           "electrical_spin_window": "Rolling window used for the experimental time-weighted electrical signature.",
           "electrical_spin_min_coverage": "Minimum observed time inside the electrical window before a candidate can become active.",
-          "electrical_spin_max_source_age": "Maximum age of the latest power/current update that may support the electrical spin signature. Older source values are treated as stale and cannot confirm the hybrid path.",
+          "electrical_spin_max_source_age": "Shared maximum age of power/current updates for electrical spin and power updates for heating observation. Older observations are stale and cannot extend the corresponding evidence coverage.",
           "electrical_spin_power_threshold": "Optional machine-specific rolling-median power threshold. Leave unset to disable electrical candidate confirmation; no universal default is assumed.",
           "electrical_spin_current_threshold": "Optional machine-specific rolling-median current threshold used only as corroborating diagnostics. Current never creates the candidate by itself.",
           "heating_power_threshold": "Machine-specific sustained-power threshold used to identify heater operation. Active hybrid confirmation requires this value and it must be above the electrical spin threshold.",
