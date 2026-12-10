@@ -31,6 +31,7 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .const import (
@@ -184,7 +185,7 @@ def _config_schema(
                 CONF_NAME,
                 default=defaults.get(CONF_NAME, DEFAULT_NAME),
             ): TextSelector(
-                TextSelectorConfig(type="text"),
+                TextSelectorConfig(type=TextSelectorType.TEXT),
             ),
             vol.Required(
                 CONF_POWER_SENSOR,
@@ -254,38 +255,39 @@ def _options_schema(
     """Build the detector-options schema."""
     defaults = defaults or {}
 
-    return vol.Schema(
-        {
-            vol.Required(
+    schema: dict[vol.Marker, NumberSelector | BooleanSelector] = {
+        vol.Required(
+            CONF_ACTIVITY_THRESHOLD,
+            default=defaults.get(
                 CONF_ACTIVITY_THRESHOLD,
-                default=defaults.get(
-                    CONF_ACTIVITY_THRESHOLD,
-                    DEFAULT_ACTIVITY_THRESHOLD,
-                ),
-            ): _number_selector(
-                minimum=0.1,
-                maximum=10000,
-                step=0.1,
-                unit=UnitOfPower.WATT,
+                DEFAULT_ACTIVITY_THRESHOLD,
             ),
-            **(
-                {
-                    vol.Required(
+        ): _number_selector(
+            minimum=0.1,
+            maximum=10000,
+            step=0.1,
+            unit=UnitOfPower.WATT,
+        ),
+    }
+    if current_sensor_configured:
+        schema.update(
+            {
+                vol.Required(
+                    CONF_CURRENT_ACTIVITY_THRESHOLD,
+                    default=defaults.get(
                         CONF_CURRENT_ACTIVITY_THRESHOLD,
-                        default=defaults.get(
-                            CONF_CURRENT_ACTIVITY_THRESHOLD,
-                            DEFAULT_CURRENT_ACTIVITY_THRESHOLD,
-                        ),
-                    ): _number_selector(
-                        minimum=0.01,
-                        maximum=100,
-                        step=0.01,
-                        unit=UnitOfElectricCurrent.AMPERE,
-                    )
-                }
-                if current_sensor_configured
-                else {}
-            ),
+                        DEFAULT_CURRENT_ACTIVITY_THRESHOLD,
+                    ),
+                ): _number_selector(
+                    minimum=0.01,
+                    maximum=100,
+                    step=0.01,
+                    unit=UnitOfElectricCurrent.AMPERE,
+                ),
+            }
+        )
+    schema.update(
+        {
             vol.Required(
                 CONF_START_THRESHOLD,
                 default=defaults.get(
@@ -404,23 +406,26 @@ def _options_schema(
                 step=0.1,
                 unit=UnitOfPower.WATT,
             ),
-            **(
-                {
-                    vol.Optional(
-                        CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD,
-                        description=_suggested_value(
-                            defaults.get(CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD)
-                        ),
-                    ): _number_selector(
-                        minimum=0.01,
-                        maximum=100,
-                        step=0.01,
-                        unit=UnitOfElectricCurrent.AMPERE,
-                    )
-                }
-                if current_sensor_configured
-                else {}
-            ),
+        }
+    )
+    if current_sensor_configured:
+        schema.update(
+            {
+                vol.Optional(
+                    CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD,
+                    description=_suggested_value(
+                        defaults.get(CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD)
+                    ),
+                ): _number_selector(
+                    minimum=0.01,
+                    maximum=100,
+                    step=0.01,
+                    unit=UnitOfElectricCurrent.AMPERE,
+                ),
+            }
+        )
+    schema.update(
+        {
             vol.Optional(
                 CONF_HEATING_POWER_THRESHOLD,
                 description=_suggested_value(
@@ -560,6 +565,7 @@ def _options_schema(
             ),
         }
     )
+    return vol.Schema(schema)
 
 
 def _normalize_options(

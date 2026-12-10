@@ -80,6 +80,10 @@ Changing that age via options reload must preserve the existing conservative
 NOT_SEEN compatibility check. A separate heating setting would require field
 evidence and a separate compatibility decision.
 
+## Flow typing
+
+The name selector uses Home Assistant's `TextSelectorType.TEXT`; supported Core tags 2026.6.0, 2026.10.4 and 2026.11.1 coerce the enum to its plain string value in selector configuration. The options schema uses an explicit `dict[vol.Marker, NumberSelector | BooleanSelector]` and inserts current-only fields conditionally in the original order. Required/optional markers, defaults, suggested values, bounds, units, validation and normalization remain unchanged. The shared age is documented in the canonical reference, both manuals and UI descriptions without renaming the setting.
+
 ## Staging
 
 1. Inventory, typed lazy accessor, runtime wiring and characterization tests.

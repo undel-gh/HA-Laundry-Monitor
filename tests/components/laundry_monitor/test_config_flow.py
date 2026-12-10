@@ -8,6 +8,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.laundry_monitor.config_flow import _config_schema
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
@@ -172,3 +173,19 @@ async def test_reconfigure_cannot_remove_vibration_when_hybrid_enabled(
     assert entry.data[CONF_VIBRATION_SENSOR] == (
         "binary_sensor.washing_machine_vibration"
     )
+
+
+def test_name_selector_serialization() -> None:
+    """Preserve the plain text selector, defaults, and string validation."""
+    schema = _config_schema({CONF_NAME: "Saved washer"})
+    marker, selector = next(iter(schema.schema.items()))
+    assert marker.schema == CONF_NAME
+    assert isinstance(marker, vol.Required)
+    assert marker.default() == "Saved washer"
+    config = selector.serialize()["selector"]["text"]
+    assert config["type"] == "text"
+    assert type(config["type"]) is str
+    assert config["multiline"] is False
+    assert config["multiple"] is False
+    assert selector("New washer") == "New washer"
+    assert schema({CONF_POWER_SENSOR: "sensor.power"})[CONF_NAME] == "Saved washer"

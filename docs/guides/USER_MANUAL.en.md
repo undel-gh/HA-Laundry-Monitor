@@ -362,7 +362,7 @@ The relevant settings are:
 - **Electrical spin power threshold** — machine-specific power level used for the candidate;
 - **Electrical spin current threshold** — optional corroborating current level.
 
-The freshness limit prevents an old high-power sample from supporting a hybrid decision indefinitely if the sensor stops updating while still appearing available.
+The freshness limit prevents an old high-power sample from supporting a hybrid decision indefinitely if the sensor stops updating while still appearing available. The same setting also limits the age of power observations used to establish heating context (including evidence of no heating). Changing it therefore affects both detectors; each retains its own coverage calculation. It is not the vibration activity age or the power-unavailable grace period.
 
 ### 10.5 Current corroboration
 
