@@ -15,6 +15,8 @@ from homeassistant.util import dt as dt_util
 from custom_components.laundry_monitor import DATA_STATE_STORE
 from custom_components.laundry_monitor.const import (
     CONF_DOOR_SENSOR,
+    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
+    CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
     CONF_ENERGY_SENSOR,
     CONF_HEATING_POWER_THRESHOLD,
     CONF_POWER_SENSOR,
@@ -29,6 +31,9 @@ from custom_components.laundry_monitor.const import (
     REASON_STATE_RECOVERY_FALLBACK,
     REASON_STATE_RESTORED,
     LaundryCycleState,
+)
+from custom_components.laundry_monitor.diagnostics import (
+    async_get_config_entry_diagnostics,
 )
 from custom_components.laundry_monitor.heating import HeatingState
 from custom_components.laundry_monitor.storage import (
@@ -728,3 +733,142 @@ async def test_store_read_error_is_not_treated_as_missing_snapshot(
     with pytest.raises(OSError, match="private_read_error"):
         await store.async_get_for_recovery("private_entry")
     assert _corruption_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("detected", [False, True])
+@pytest.mark.parametrize(
+    ("saved_age", "effective_age"),
+    [(None, 30), (30, 30), ("30", 30), (47, 47), (1, 1), (600, 600)],
+)
+async def test_shared_age_reload_preserves_cycle_and_heating_proof(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    detected: bool,
+    saved_age: int | str | None,
+    effective_age: int,
+) -> None:
+    """Recover real stored heating context without inventing fresh evidence."""
+    prefix = "shared_age"
+    _set_source_states(hass, prefix=prefix)
+    legacy_options = {
+        CONF_HEATING_POWER_THRESHOLD: "1000",
+        CONF_ELECTRICAL_SPIN_POWER_THRESHOLD: "119.9",
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Washer",
+        data={
+            CONF_NAME: "Washer",
+            CONF_POWER_SENSOR: f"sensor.{prefix}_power",
+            CONF_DOOR_SENSOR: f"binary_sensor.{prefix}_door",
+            CONF_VIBRATION_SENSOR: f"binary_sensor.{prefix}_vibration",
+            CONF_TRACK_LAUNDRY: True,
+        },
+        options=legacy_options,
+    )
+    now = dt_util.utcnow()
+    started = now - timedelta(minutes=20)
+    detected_at = started + timedelta(minutes=4) if detected else None
+    stored = RuntimeSnapshot(
+        cycle_state=LaundryCycleState.RUNNING,
+        last_transition_reason="stored_running",
+        last_state_change=started,
+        cycle_started_at=started,
+        laundry_present=True,
+        last_cycle_duration=1900.0,
+        heating_detected=detected,
+        heating_detected_at=detected_at,
+        heating_not_seen=not detected,
+        heating_detector_version=1,
+        heating_power_threshold_w=1000.0,
+        heating_confirmation_seconds=30,
+        heating_observation_seconds=300,
+        heating_max_source_age_seconds=30,
+    )
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(
+        {entry.entry_id: stored.as_storage_dict()}
+    )
+    emitted: list[str] = []
+    for event_name in (
+        EVENT_CYCLE_STARTED,
+        EVENT_FINAL_SPIN_DETECTED,
+        EVENT_CYCLE_FINISHED,
+        EVENT_MACHINE_UNLOADED,
+        EVENT_STATE_CHANGED,
+    ):
+        hass.bus.async_listen(
+            event_name, lambda event: emitted.append(event.event_type)
+        )
+
+    await _async_add_and_setup_entry(hass, entry)
+    original = entry.runtime_data
+    initial_state = HeatingState.DETECTED if detected else HeatingState.NOT_SEEN
+    assert original.heating_state is initial_state
+    assert dict(entry.options) == legacy_options
+    assert original.heating_detector.max_source_age_seconds == 30
+    assert original.electrical_spin_detector.max_source_age_seconds == 30
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.data.pop(DATA_STATE_STORE) is original.state_store
+
+    updated = dict(legacy_options)
+    if saved_age is not None:
+        updated[CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE] = saved_age
+    hass.config_entries.async_update_entry(entry, options=updated)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    runtime = entry.runtime_data
+    expected = (
+        HeatingState.UNKNOWN if not detected and effective_age != 30 else initial_state
+    )
+    assert runtime is not original
+    assert runtime.state_store is not original.state_store
+    assert runtime.cycle_state is LaundryCycleState.RUNNING
+    assert runtime.state_machine.state is LaundryCycleState.RUNNING
+    assert runtime.last_transition_reason == REASON_STATE_RESTORED
+    assert runtime.cycle_started_at == started
+    assert runtime.last_state_change == started
+    assert runtime.laundry_present is True
+    assert runtime.last_cycle_duration == 1900.0
+    assert runtime.heating_state is expected
+    assert runtime.heating_detector.detected_at == detected_at
+    assert runtime.heating_detector.heating_active is False
+    assert runtime.heating_detector.power_source_fresh is False
+    assert runtime.electrical_spin_detector.power_source_fresh is False
+    assert runtime.spin_electrical_candidate is False
+    assert runtime.final_spin_detected is False
+    assert emitted == []
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    # Saved values are projected as saved, not as the effective typed values.
+    assert diagnostics["config_entry"]["options"] == updated
+    assert dict(entry.options) == updated
+    spin = diagnostics["detectors"]["spin"]
+    electrical = spin["electrical_candidate"]
+    heating = spin["heating"]
+    assert electrical["max_source_age_seconds"] == effective_age
+    assert type(electrical["max_source_age_seconds"]) is int
+    assert electrical["power_threshold_w"] == 119.9
+    assert type(electrical["power_threshold_w"]) is float
+    assert heating["max_source_age_seconds"] == effective_age
+    assert type(heating["max_source_age_seconds"]) is int
+    assert heating["power_threshold_w"] == 1000.0
+    assert type(heating["power_threshold_w"]) is float
+    assert heating["state"] == expected.value
+
+    # Checkpoint the actual new runtime fingerprint, not a synthetic copy.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    raw = await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_load()
+    assert raw is not None
+    saved = raw[entry.entry_id]
+    assert saved["cycle_started_at"] == started.isoformat()
+    assert saved["heating_max_source_age_seconds"] == effective_age
+    assert type(saved["heating_max_source_age_seconds"]) is int
+    assert saved["heating_not_seen"] is (expected is HeatingState.NOT_SEEN)
+    assert saved["heating_detected"] is detected
+    assert saved["last_cycle_duration"] == 1900.0
+    assert emitted == []

@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
+    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
     CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
     CONF_HEATING_OBSERVATION,
     CONF_HEATING_POWER_THRESHOLD,
@@ -38,7 +39,9 @@ CURRENT = "sensor.washer_current"
 VIBRATION = "binary_sensor.washer_vibration"
 
 
-async def _setup_entry(hass: HomeAssistant) -> MockConfigEntry:
+async def _setup_entry(
+    hass: HomeAssistant, *, max_source_age: int | None = None
+) -> MockConfigEntry:
     """Start a running cycle with both electrical channels configured."""
     hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     hass.states.async_set(
@@ -61,6 +64,11 @@ async def _setup_entry(hass: HomeAssistant) -> MockConfigEntry:
             CONF_HEATING_OBSERVATION: 20,
             CONF_HYBRID_SPIN_ENABLED: True,
             CONF_ELECTRICAL_SPIN_POWER_THRESHOLD: 100.0,
+            **(
+                {CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE: max_source_age}
+                if max_source_age is not None
+                else {}
+            ),
         },
     )
     entry.add_to_hass(hass)
@@ -295,3 +303,29 @@ async def test_repeated_electrical_reports_stop_after_unload(
     hass.states.async_set(POWER, "0.25", {ATTR_UNIT_OF_MEASUREMENT: UnitOfPower.WATT})
     await hass.async_block_till_done()
     assert runtime.heating_detector._last_power_update_at == before
+
+
+@pytest.mark.parametrize("age,fresh", [(24, False), (25, True), (26, True)])
+async def test_shared_source_age_boundary(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    age: int,
+    fresh: bool,
+) -> None:
+    """Both detectors honor the shared age at and around the exact boundary."""
+    entry = await _setup_entry(hass, max_source_age=age)
+    runtime = entry.runtime_data
+    now = dt_util.utcnow()
+    anchor = now - timedelta(seconds=25)
+
+    runtime.heating_detector.reset(now=anchor, power=0.25)
+    runtime.electrical_spin_detector.reset(now=anchor, power=0.25, current=0.2)
+    runtime._async_cycle_statistics_tick(now)
+
+    assert runtime.heating_detector.max_source_age_seconds == age
+    assert runtime.electrical_spin_detector.max_source_age_seconds == age
+    assert runtime.heating_detector.power_source_fresh is fresh
+    assert runtime.electrical_spin_detector.power_source_fresh is fresh
+    assert runtime.electrical_spin_detector.current_source_fresh is fresh
+    assert runtime.spin_electrical_candidate is False
+    assert runtime.cycle_state is LaundryCycleState.RUNNING

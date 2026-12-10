@@ -1,6 +1,6 @@
 # Runtime option contract and inventory
 
-Issue #40, stage 1. Baseline: `cc3a085d681325dd26dd2c12bb3543edda6f45c4` (Validate #662).
+Issue #40 (stages 1–3). Original baseline: `cc3a085d681325dd26dd2c12bb3543edda6f45c4` (Validate #662).
 This is a behavior-preserving read boundary, not a new persisted schema.
 
 ## Consumers and lifecycle
@@ -92,3 +92,74 @@ The name selector uses Home Assistant's `TextSelectorType.TEXT`; supported Core 
 3. Final differential/compatibility evidence and #40 acceptance after exact-head
    CI, independent review and post-merge CI. Keep #41, #57, #39, #44 and #45
    separate. No change to release 0.1.10 or field calibration.
+
+
+## Consolidated compatibility evidence (stage 3)
+
+### Accepted stages
+
+- Stage 1: [PR #59](https://github.com/undel-gh/HA-Laundry-Monitor/pull/59),
+  reviewed HEAD `82dbc546d1b4a46735bd1b9dc54df97b18ae2c46`,
+  merged as `882799819f9bec581acfb542d8298d31daef11bd`;
+  identical reviewed/merged tree `12af912d23e86b7ede9c1040acf1ee8c2f25015e`.
+  [Validate #663](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48556035347)
+  and [post-merge #664](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48564039930)
+  succeeded 7/7. Independent reviewers reported 704 base/HEAD configurations
+  (575 successful constructors, 129 exception cases), eight live-mutation
+  cases, exact AST/key/conversion correspondence and no differences.
+- Stage 2: [PR #60](https://github.com/undel-gh/HA-Laundry-Monitor/pull/60),
+  reviewed HEAD `6ec91789537fee35de1237a4409b15af44646977`,
+  merged as `948684c94e2d02c9ae06801b7dc71aaa239a4285`;
+  identical reviewed/merged tree `6cd209d20063c58d3d07e545a70b7f325812598b`.
+  [Validate #666](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48566071702)
+  and [post-merge #667](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48573049743)
+  succeeded 7/7. Independent reviewers reported identical schema outcomes
+  across four hash seeds (84 schemas, 5,208 validation results and hundreds
+  of normalization cases), and 34/34 schema checks in a second harness.
+  These differential results are attributed to the independent reviews,
+  not claimed as author reruns or committed replay harnesses.
+
+| Accepted baseline | Tests (minimum Core) | Line | Branch | Advisory mypy |
+| --- | ---: | ---: | ---: | ---: |
+| Before #40, #662 | 499 | 97.04% | 88.75% | 16 |
+| Stage 1, #664 | 528 | 97.17% | 88.95% | 16 |
+| Stage 2, #667 | 533 | 97.18% | 89.02% | 14 |
+
+Supported CI uses Python 3.14 and Core 2026.6.0 / 2026.10.4 / 2026.11.1.
+The comparison of the supported minimum-Core logs #664 and #666 removed
+exactly the two config-flow findings from #42; no new diagnostic strings.
+The remaining 14 belong to #41 (seven) and #57 (seven); mypy stays advisory.
+Stage 2 coverage is 2104/2165 statements and 527/592 branches, with the
+same 61/65 missing statements/branches as before #40.
+
+### Acceptance traceability
+
+| Issue #40 criterion | Evidence |
+| --- | --- |
+| Inventory consumers, defaults, lifecycle | This document; #59 inventory and review |
+| Typed options; legacy/default/presence/coercion semantics | `test_options.py` (25 keys plus absent-current and malformed values), #59 independent runtime differential |
+| Preserve form and persisted keys/types/validation | `test_config_flow.py`, `test_options_flow.py`, #60 independent schema differential |
+| Shared age without a new setting | Shared accessor, canonical architecture/specification, EN/RU guides and translation descriptions |
+| Options reload | `test_options_flow.py`: new runtime, 30 to 47 seconds applied to both detectors and heating fingerprint |
+| Actual source-age boundary | `test_source_freshness_runtime.py`: elapsed 25 s, configured 24/25/26 s, both detectors and current/power freshness |
+| Legacy entries, effective vs raw diagnostics, actual storage recovery | `test_storage_integration.py`: valid stored NOT_SEEN or DETECTED; missing/explicit/legacy-string age 30, changed 47, bounds 1/600; real unload, mapping update and setup with a newly loaded HA Store |
+| Policy and event compatibility | Existing spin/finish/state-machine/event tests and independent differential reports; new recovery test asserts no duplicate cycle/start/spin/finish/unload/state-change events and preserves cycle identity/statistics |
+| Independent heating setting disposition | Deferred: no demonstrated need; separate research and compatibility assessment if field evidence arises |
+
+Stage 3 adds characterization only. The new storage fixture supplies a valid
+persisted heating conclusion, not physical telemetry. The test verifies
+that matching *effective* fingerprints retain NOT_SEEN, changed ages return
+to UNKNOWN, and a latched DETECTED fact survives either case. Cached source
+freshness and electrical candidates are not restored. The raw option
+projection retains legacy numeric strings and missing keys; detector and
+checkpoint values remain numeric. Existing flow tests separately exercise
+the OptionsFlowWithReload path; the new recovery test explicitly unloads,
+updates the unloaded entry and sets it up with actual serialized storage.
+
+No independent heating freshness setting is justified by the evidence
+currently available. Do not equate this architecture acceptance with
+detector accuracy across machines or #45 calibration acceptance. No public
+event, storage schema, default, manifest, released tag, or installed
+calibration change. Final acceptance requires the stage-3 exact-head
+supported CI, independent review, maintainer merge and actual-main CI;
+record those results in the PR and issue, not as pre-asserted successes here.
