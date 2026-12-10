@@ -52,8 +52,7 @@ def test_unit_projection_contract(raw, expected) -> None:
         ),
         (
             {"device_class": None, "state_class": None, "unit_of_measurement": None},
-            {"device_class": None, "state_class": None,
-             "unit_of_measurement": None},
+            {"device_class": None, "state_class": None, "unit_of_measurement": None},
         ),
         (
             {
