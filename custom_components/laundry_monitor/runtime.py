@@ -34,60 +34,13 @@ from homeassistant.util import dt as dt_util
 
 from .activity import ActivityDetector
 from .const import (
-    CONF_ACTIVITY_THRESHOLD,
-    CONF_ARMING_TIMEOUT,
-    CONF_CURRENT_ACTIVITY_THRESHOLD,
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
-    CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD,
-    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
-    CONF_ELECTRICAL_SPIN_MIN_COVERAGE,
-    CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
-    CONF_ELECTRICAL_SPIN_WINDOW,
     CONF_ENERGY_SENSOR,
-    CONF_FINISH_CONFIRMATION,
-    CONF_FINISHED_RETENTION,
-    CONF_HEATED_CYCLE_MIN_TIME,
-    CONF_HEATING_CONFIRMATION,
-    CONF_HEATING_OBSERVATION,
-    CONF_HEATING_POWER_THRESHOLD,
-    CONF_HYBRID_SPIN_ENABLED,
-    CONF_HYBRID_SPIN_REQUIRED_EVENTS,
     CONF_LEAK_SENSOR,
     CONF_POWER_SENSOR,
-    CONF_POWER_UNAVAILABLE_GRACE,
-    CONF_RUNNING_FINISH_CONFIRMATION,
-    CONF_SNAPSHOT_MAX_AGE,
-    CONF_SPIN_ACTIVITY_MAX_AGE,
-    CONF_SPIN_MIN_CYCLE_TIME,
-    CONF_SPIN_REQUIRED_EVENTS,
-    CONF_SPIN_WINDOW,
-    CONF_START_CONFIRMATION,
-    CONF_START_THRESHOLD,
     CONF_TRACK_LAUNDRY,
     CONF_VIBRATION_SENSOR,
-    DEFAULT_ACTIVITY_THRESHOLD,
-    DEFAULT_ARMING_TIMEOUT,
-    DEFAULT_CURRENT_ACTIVITY_THRESHOLD,
-    DEFAULT_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
-    DEFAULT_ELECTRICAL_SPIN_MIN_COVERAGE,
-    DEFAULT_ELECTRICAL_SPIN_WINDOW,
-    DEFAULT_FINISH_CONFIRMATION,
-    DEFAULT_FINISHED_RETENTION,
-    DEFAULT_HEATED_CYCLE_MIN_TIME,
-    DEFAULT_HEATING_CONFIRMATION,
-    DEFAULT_HEATING_OBSERVATION,
-    DEFAULT_HYBRID_SPIN_ENABLED,
-    DEFAULT_HYBRID_SPIN_REQUIRED_EVENTS,
-    DEFAULT_POWER_UNAVAILABLE_GRACE,
-    DEFAULT_RUNNING_FINISH_CONFIRMATION,
-    DEFAULT_SNAPSHOT_MAX_AGE,
-    DEFAULT_SPIN_ACTIVITY_MAX_AGE,
-    DEFAULT_SPIN_MIN_CYCLE_TIME,
-    DEFAULT_SPIN_REQUIRED_EVENTS,
-    DEFAULT_SPIN_WINDOW,
-    DEFAULT_START_CONFIRMATION,
-    DEFAULT_START_THRESHOLD,
     EVENT_CYCLE_FINISHED,
     EVENT_CYCLE_STARTED,
     EVENT_DOOR_OPENED_AFTER_FINISH,
@@ -120,6 +73,7 @@ from .heating import (
     HeatingContextDetector,
     HeatingState,
 )
+from .options import LaundryOptions
 from .source_units import normalized_current, normalized_power, state_as_float
 from .spin import ElectricalSpinCandidateDetector, SpinDetector
 from .spin_decision import SpinDecisionInputs, decide_spin_confirmation
@@ -222,128 +176,42 @@ class LaundryMonitorRuntime:
     def __post_init__(self) -> None:
         """Initialize detector modules from config-entry options."""
         self.state_machine = LaundryStateMachine(state=self.cycle_state)
+        options = self._options
         self.activity_detector = ActivityDetector(
-            start_threshold=float(
-                self.entry.options.get(
-                    CONF_START_THRESHOLD,
-                    DEFAULT_START_THRESHOLD,
-                )
-            ),
-            activity_threshold=float(
-                self.entry.options.get(
-                    CONF_ACTIVITY_THRESHOLD,
-                    DEFAULT_ACTIVITY_THRESHOLD,
-                )
-            ),
-            current_activity_threshold=(
-                float(
-                    self.entry.options.get(
-                        CONF_CURRENT_ACTIVITY_THRESHOLD,
-                        DEFAULT_CURRENT_ACTIVITY_THRESHOLD,
-                    )
-                )
-                if self.entry.data.get(CONF_CURRENT_SENSOR)
-                else None
-            ),
+            start_threshold=options.start_threshold,
+            activity_threshold=options.activity_threshold,
+            current_activity_threshold=options.current_activity_threshold,
         )
         self.spin_detector = SpinDetector(
-            required_events=int(
-                self.entry.options.get(
-                    CONF_SPIN_REQUIRED_EVENTS,
-                    DEFAULT_SPIN_REQUIRED_EVENTS,
-                )
-            ),
-            window_seconds=int(
-                self.entry.options.get(
-                    CONF_SPIN_WINDOW,
-                    DEFAULT_SPIN_WINDOW,
-                )
-            ),
-            min_cycle_seconds=int(
-                self.entry.options.get(
-                    CONF_SPIN_MIN_CYCLE_TIME,
-                    DEFAULT_SPIN_MIN_CYCLE_TIME,
-                )
-            ),
-            activity_max_age_seconds=int(
-                self.entry.options.get(
-                    CONF_SPIN_ACTIVITY_MAX_AGE,
-                    DEFAULT_SPIN_ACTIVITY_MAX_AGE,
-                )
-            ),
+            required_events=options.spin_required_events,
+            window_seconds=options.spin_window,
+            min_cycle_seconds=options.spin_min_cycle_time,
+            activity_max_age_seconds=options.spin_activity_max_age,
         )
         self.electrical_spin_detector = ElectricalSpinCandidateDetector(
-            window_seconds=int(
-                self.entry.options.get(
-                    CONF_ELECTRICAL_SPIN_WINDOW,
-                    DEFAULT_ELECTRICAL_SPIN_WINDOW,
-                )
-            ),
-            min_coverage_seconds=int(
-                self.entry.options.get(
-                    CONF_ELECTRICAL_SPIN_MIN_COVERAGE,
-                    DEFAULT_ELECTRICAL_SPIN_MIN_COVERAGE,
-                )
-            ),
-            max_source_age_seconds=int(
-                self.entry.options.get(
-                    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
-                    DEFAULT_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
-                )
-            ),
-            power_threshold_w=(
-                float(self.entry.options[CONF_ELECTRICAL_SPIN_POWER_THRESHOLD])
-                if CONF_ELECTRICAL_SPIN_POWER_THRESHOLD in self.entry.options
-                else None
-            ),
-            current_threshold_a=(
-                float(self.entry.options[CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD])
-                if self.entry.data.get(CONF_CURRENT_SENSOR)
-                and CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD in self.entry.options
-                else None
-            ),
+            window_seconds=options.electrical_spin_window,
+            min_coverage_seconds=options.electrical_spin_min_coverage,
+            max_source_age_seconds=options.electrical_spin_max_source_age,
+            power_threshold_w=options.electrical_spin_power_threshold,
+            current_threshold_a=options.electrical_spin_current_threshold,
         )
         self.heating_detector = HeatingContextDetector(
-            power_threshold_w=(
-                float(self.entry.options[CONF_HEATING_POWER_THRESHOLD])
-                if CONF_HEATING_POWER_THRESHOLD in self.entry.options
-                else None
-            ),
-            confirmation_seconds=int(
-                self.entry.options.get(
-                    CONF_HEATING_CONFIRMATION,
-                    DEFAULT_HEATING_CONFIRMATION,
-                )
-            ),
-            observation_seconds=int(
-                self.entry.options.get(
-                    CONF_HEATING_OBSERVATION,
-                    DEFAULT_HEATING_OBSERVATION,
-                )
-            ),
-            max_source_age_seconds=int(
-                self.entry.options.get(
-                    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
-                    DEFAULT_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
-                )
-            ),
+            power_threshold_w=options.heating_power_threshold,
+            confirmation_seconds=options.heating_confirmation,
+            observation_seconds=options.heating_observation,
+            max_source_age_seconds=options.electrical_spin_max_source_age,
         )
         self.finish_detector = FinishDetector(
-            confirmation_seconds=int(
-                self.entry.options.get(
-                    CONF_FINISH_CONFIRMATION,
-                    DEFAULT_FINISH_CONFIRMATION,
-                )
-            )
+            confirmation_seconds=options.finish_confirmation
         )
         self.running_finish_detector = FinishDetector(
-            confirmation_seconds=int(
-                self.entry.options.get(
-                    CONF_RUNNING_FINISH_CONFIRMATION,
-                    DEFAULT_RUNNING_FINISH_CONFIRMATION,
-                )
-            )
+            confirmation_seconds=options.running_finish_confirmation
         )
+
+    @property
+    def _options(self) -> LaundryOptions:
+        """Read the entry's current option mappings without caching values."""
+        return LaundryOptions(self.entry.options, self.entry.data)
 
     @property
     def name(self) -> str:
@@ -358,52 +226,27 @@ class LaundryMonitorRuntime:
     @property
     def start_confirmation_seconds(self) -> int:
         """Return the configured cycle-start confirmation time."""
-        return int(
-            self.entry.options.get(
-                CONF_START_CONFIRMATION,
-                DEFAULT_START_CONFIRMATION,
-            )
-        )
+        return self._options.start_confirmation
 
     @property
     def arming_timeout_seconds(self) -> int:
         """Return how long the optional armed state may remain active."""
-        return int(
-            self.entry.options.get(
-                CONF_ARMING_TIMEOUT,
-                DEFAULT_ARMING_TIMEOUT,
-            )
-        )
+        return self._options.arming_timeout
 
     @property
     def finished_retention_seconds(self) -> int:
         """Return completed-state retention when tracking is disabled."""
-        return int(
-            self.entry.options.get(
-                CONF_FINISHED_RETENTION,
-                DEFAULT_FINISHED_RETENTION,
-            )
-        )
+        return self._options.finished_retention
 
     @property
     def power_unavailable_grace_seconds(self) -> int:
         """Return allowed power-source unavailability duration."""
-        return int(
-            self.entry.options.get(
-                CONF_POWER_UNAVAILABLE_GRACE,
-                DEFAULT_POWER_UNAVAILABLE_GRACE,
-            )
-        )
+        return self._options.power_unavailable_grace
 
     @property
     def snapshot_max_age_seconds(self) -> int:
         """Return maximum age of an active-cycle snapshot."""
-        return int(
-            self.entry.options.get(
-                CONF_SNAPSHOT_MAX_AGE,
-                DEFAULT_SNAPSHOT_MAX_AGE,
-            )
-        )
+        return self._options.snapshot_max_age
 
     @property
     def activity_detected(self) -> bool:
@@ -438,32 +281,17 @@ class LaundryMonitorRuntime:
     @property
     def hybrid_spin_enabled(self) -> bool:
         """Return whether hybrid vibration/electrical confirmation is enabled."""
-        return bool(
-            self.entry.options.get(
-                CONF_HYBRID_SPIN_ENABLED,
-                DEFAULT_HYBRID_SPIN_ENABLED,
-            )
-        )
+        return self._options.hybrid_spin_enabled
 
     @property
     def hybrid_spin_required_events(self) -> int:
         """Return the reduced vibration requirement for the hybrid path."""
-        return int(
-            self.entry.options.get(
-                CONF_HYBRID_SPIN_REQUIRED_EVENTS,
-                DEFAULT_HYBRID_SPIN_REQUIRED_EVENTS,
-            )
-        )
+        return self._options.hybrid_spin_required_events
 
     @property
     def heated_cycle_min_seconds(self) -> int:
         """Return the reduced-hybrid minimum age after heating."""
-        return int(
-            self.entry.options.get(
-                CONF_HEATED_CYCLE_MIN_TIME,
-                DEFAULT_HEATED_CYCLE_MIN_TIME,
-            )
-        )
+        return self._options.heated_cycle_min_time
 
     @property
     def heating_state(self) -> HeatingState:
