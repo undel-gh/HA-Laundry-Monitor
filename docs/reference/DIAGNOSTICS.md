@@ -4,7 +4,7 @@ Issue #41. Baseline: `8f7777a0b42fa0c01a24ce949b5c47213af7e87b`, Validate #669.
 This document records the existing integration-owned payload, not a new
 wire-format version. Stage 1 types the privacy projection boundary. Stage 2
 specifies the nested report and splits the builder without changing its
-payload. Stage 3 will complete end-to-end contracts and EN/RU user guidance.
+payload. Stage 3 pins end-to-end contracts and EN/RU user guidance.
 
 ## Export boundaries and consumers
 
@@ -144,9 +144,9 @@ source fields and storage snapshot fields, without deriving the inventory
 from the declared types. It also checks the typed key inventory and device
 export parity with a controlled live duration. Separate tests pin alias
 allocation across multiple reserved identifiers and fallback domains.
-Full idle/active/recovered report value/type contracts are completed in
-stage 3; independent base/HEAD differential verification remains a review
-gate for stage 2.
+Stage 3 extends this inventory with the end-to-end value/type matrix below.
+Independent base/HEAD differential verification is recorded under stage 2
+acceptance evidence.
 
 ## Staging and acceptance
 
@@ -177,5 +177,108 @@ and [post-merge #672](https://github.com/undel-gh/HA-Laundry-Monitor/actions/run
 reviewers reported unchanged projection behavior; the [archived differential
 report](https://github.com/undel-gh/HA-Laundry-Monitor/pull/62#issuecomment-7592479816)
 records 12,126 scenario runs with no observed differences (reviewer evidence,
-not an author rerun). Stage 2 targets four more characterization cases,
-unchanged original payload and no new mypy diagnostics.
+not an author rerun).
+
+
+Stage 2 accepted: [PR #63](https://github.com/undel-gh/HA-Laundry-Monitor/pull/63),
+reviewed HEAD `3326939a469859e5014598bde562002eba5895f2`, merged
+`15e80c33ccd45e858005f840fdcee1ca94f98d18`, reviewed/merged tree
+`36ad1ba4fd74b59d232f7d693eb8311078e5a185`.
+[Validate #673](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48592726147)
+and [post-merge #674](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48598711384)
+7/7 SUCCESS. Minimum Core: 575 passed, line 2150/2206 (97.46%),
+branch 531/592 (89.70%), advisory mypy 7 in three files (all #57).
+The [archived first review](https://github.com/undel-gh/HA-Laundry-Monitor/pull/63#issuecomment-7593586979)
+reports eight identical base/HEAD report pairs across four fixed-time
+synthetic scenarios, 1,936 identical trace events per revision, recursive
+schema validation and successful negative controls (changed value and
+reordered runtime/detector reads).
+The [second review](https://github.com/undel-gh/HA-Laundry-Monitor/pull/63#pullrequestreview-6284353965)
+reports 52 scenarios across both exporters (104 identical base/HEAD pairs),
+byte-identical JSON and evaluation traces, and AST identity after inlining
+the eleven builders. Each exporter reads storage once, after source reads
+and before runtime/detector evaluation. These are attributed independent
+review results; the original harnesses/corpora are not committed artifacts
+or author reruns.
+
+## End-to-end contracts (stage 3)
+
+The regression matrix in `test_diagnostics.py` exercises actual HA setup
+and source state objects, both diagnostic entry points, synthetic active
+runtime evidence and real serialized HA Storage recovery. It controls
+elapsed-time reads for deterministic comparison. The following scenarios
+pin value semantics independently of the schema declarations.
+
+| Scenario | Runtime / evidence | Source / persisted context |
+| --- | --- | --- |
+| Idle, zero | Valid numeric 0.0, no active cycle or heating/electrical evidence | Raw state "0"; optional sources absent; no snapshot |
+| Idle, missing required source | Power null | Configured, no state/timestamps, both availability flags false, required list contains power |
+| Idle, unavailable required source | Power null | Raw unavailable token and timestamps retained; required list contains power |
+| Idle, incompatible unit | Power/current null | Power reports 45 V and optional current reports 0.5 V; HA state available, readings unusable; configured plug missing; only power required |
+| Idle, private malformed report | Power null | Source text/unit redacted; private/unknown keys omitted |
+| Active | Running, normalized 120 W/0.5 A, 12 kWh, electrical candidate with 25 s coverage and no confirmed spin | Real source reports; raw legacy string thresholds and effective numeric thresholds; actual saved cycle snapshot |
+| Recovered heating DETECTED | Running, heating detected timestamp retained, no cached electrical/heater-active freshness | Valid stored fingerprint and previous-cycle statistics; stored reason distinct from runtime recovery reason |
+| Recovered heating NOT_SEEN | Running, compatible no-heating conclusion retained, no cached source freshness | Valid matching fingerprint; previous-cycle statistics and zero energy preserved |
+| Expired active snapshot | Idle recovery fallback; active timing cleared; independent laundry/statistics retained | Fallback checkpoint, no restored transient evidence |
+
+Every case serializes both reports with non-finite numbers disallowed and
+checks the decoded JSON recursively against the declared types, including
+the scalar/list projection unions. A bool is not an int; required nullable
+keys cannot disappear. Negative controls mutate test copies to verify
+these distinctions. The independent wire-key inventory checks order and
+presence of all fixed nested sections and all seven source roles, including
+the complete snapshot when present. Source availability/aliases, runtime
+state/reason, detector settings/evidence, timing, statistics, raw/effective
+options and persisted fields have explicit expected values. The device
+export must match the common JSON byte-for-byte after removing only device
+metadata. Privacy sentinels must not appear in either JSON export; entry
+data/options and stored snapshot remain unchanged, and exporting emits
+no public cycle events. Other existing diagnostics, privacy and storage
+tests continue to cover unit conversions, corruption, and detector-specific
+behavior. These synthetic contract tests are not field calibration or
+accuracy evidence.
+
+### Differences from entities and HA envelope
+
+The downloadable payload is a point-in-time view of integration-owned
+diagnostics, including live runtime properties, detector internals and the
+latest decoded persisted snapshot. It is not necessarily an atomic
+snapshot across HA sources and storage, and is not a complete history.
+Disabled diagnostic entities and limited Recorder publication cadence do
+not remove report fields. In particular, live elapsed time may differ
+from a transition-time entity snapshot. Raw source state strings and
+allowlisted saved options are not the same as normalized readings and
+effective numeric detector settings. Persisted conclusions/statistics and
+live diagnostic evidence have different lifetimes; a stored reason can
+differ from the restored runtime reason. No new wire-format version field
+is introduced.
+
+See the user-facing guidance in the [English manual](../guides/USER_MANUAL.en.md)
+and [Russian manual](../guides/USER_MANUAL.ru.md). The privacy warning applies
+to the whole downloaded file, including its surrounding HA envelope and
+filename, not just the integration-owned data. The [architecture](ARCHITECTURE.md)
+links this contract; entity behavior remains independent.
+
+## Acceptance traceability
+
+| Issue 41 criterion | Evidence |
+| --- | --- |
+| Explicit documented section, type, null and availability contract | diagnostic_schema.py, this document, independent key inventory and recursive wire tests |
+| Section-specific builders with clear responsibilities | PR #63, eleven extracted builders and unchanged source validation; structural and runtime differential reviews |
+| Required keys/types and both exports; source faults, idle/active/recovered | test_diagnostics.py matrix and existing unit/recovery/diagnostic contracts |
+| Explicit allowlists, pseudonymization, no arbitrary serialization | PR #62, test_diagnostic_privacy.py, existing entry/device privacy tests, multiple-reserved-alias case and end-to-end sentinel checks |
+| Canonical documentation and EN/RU entity distinctions | This document, architecture and both manuals |
+| Seven advisory privacy typing findings | PR #62 / Validate #671 and #672; zero diagnostic_privacy.py findings; seven residual diagnostics under #57 |
+
+| Baseline | Minimum-Core tests | Line | Branch | Advisory mypy |
+| --- | ---: | ---: | ---: | ---: |
+| Before Issue 41, #669 | 548 | 97.18% | 89.02% | 14 |
+| Stage 1, #672 | 571 | 97.37% | 89.53% | 7 |
+| Stage 2, #674 | 575 | 97.46% | 89.70% | 7 |
+
+Stage 3 changes tests and documentation only. Its exact-HEAD supported
+CI, independent reviews, maintainer merge and actual-main CI must be
+recorded before final issue acceptance. No new production behavior,
+diagnostic wire key, migration, detector/entity/public event, release,
+or installed calibration change. Issue #57 residual typing and #45
+field experiments remain separate. This is not a release signoff.

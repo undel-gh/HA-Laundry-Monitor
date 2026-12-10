@@ -776,6 +776,18 @@ Diagnostics can include:
 
 For each `sources` entry in downloadable diagnostics, `available` means the reading is **usable by Laundry Monitor**, while `entity_available` means Home Assistant exposes a state other than `unknown`/`unavailable`. A numeric power reading with incompatible units (for example `45 V`) can therefore have `entity_available=true` but `available=false`; it will also appear in `required_sources_unavailable`. Invalid optional current affects only that source. The export preserves numeric readings, recognized state/unit labels and timestamps to help identify the cause; arbitrary text and unrecognized labels are redacted. Energy values are checked independently, without conversion into W/A.
 
+### Reading the downloaded report
+
+Both integration-entry and device downloads contain the same diagnostic report inside the Home Assistant envelope; the device download additionally contains sanitized device metadata. This is a point-in-time troubleshooting report, not a mirror of the enabled entities, a stream of events, or a full Recorder history. Disabled diagnostic entities do not remove their corresponding fields from the downloaded report.
+
+- `config_entry.data` and `config_entry.options` contain allowlisted saved configuration, not every effective default. Numeric strings in older saved options may remain strings; use the corresponding numeric thresholds and time limits in `detectors` to see effective values.
+- `sources` always contains the known source roles. An unconfigured source has `configured=false`; a configured but missing source has `configured=true` with unavailable/null observations. Source `state` is text, while `runtime.power` and `runtime.current` are normalized numeric W/A readings or null. A valid zero is not null.
+- `runtime` contains live state and statistics. `detectors` contains activity, spin (including hybrid, heating and electrical candidate), finish and lifecycle information. Evidence flags, coverage, gate reasons and confirmation paths describe the current monitoring context; an electrical candidate does not itself mean a confirmed final spin.
+- `storage_snapshot` is the latest available validated persisted snapshot, or null if none is available. It is not necessarily identical to live runtime. After recovery, the runtime reason can be `state_restored` or `state_recovery_fallback`; the original stored reason may differ. Persisted heating conclusions may survive compatible recovery, but cached electrical/heating freshness and confirmation-path metadata are not restored as fresh evidence.
+- Null means an absent or not-yet-established value, not false or zero. Fixed report fields remain present even when null; raw configuration/attribute keys are included only when present and allowlisted. `**REDACTED**` is a privacy marker, not a measured value.
+
+See the [canonical diagnostics contract](../reference/DIAGNOSTICS.md) for field types, section structure and privacy boundaries.
+
 ### Privacy when sharing diagnostics
 
 Laundry Monitor redacts names and replaces configured source entity IDs in its own diagnostic payload (`data` in the downloaded JSON) with report-local aliases such as `sensor.source_1`. Repeated references to the same source share an alias within one report; aliases are not persistent identifiers. Unknown configuration fields and source attributes are omitted; unrecognized free-text states, units and transition reasons are redacted. Technical roles, availability, known units, numerical readings, timestamps, thresholds and recovery evidence remain useful for troubleshooting.
