@@ -191,3 +191,36 @@ def test_device_projection_contract() -> None:
         "manufacturer": "Laundry Monitor",
         "model": REDACTED,
     }
+
+
+def test_multiple_reserved_aliases_across_mappings() -> None:
+    """Skip every reserved identifier, including fallback-domain aliases."""
+    data = {
+        "door_sensor": "custom.private_door",
+        "current_sensor": "sensor.source_2",
+        "power_sensor": "sensor.source_1",
+    }
+    options = {
+        "energy_sensor": "source.source_6",
+        "power_sensor": "sensor.source_1",
+        "current_sensor": "sensor.source_3",
+    }
+    original = deepcopy((data, options))
+    aliases = SourceAliases(data, options)
+    public = aliases.project(data)
+    other = aliases.project(options)
+    assert public == {
+        "power_sensor": "sensor.source_4",
+        "current_sensor": "sensor.source_5",
+        "door_sensor": "source.source_7",
+    }
+    assert other == {
+        "power_sensor": "sensor.source_4",
+        "current_sensor": "sensor.source_8",
+        "energy_sensor": "source.source_9",
+    }
+    reserved = set(data.values()) | set(options.values())
+    exported = set(public.values()) | set(other.values())
+    assert len(exported) == 5
+    assert exported.isdisjoint(reserved)
+    assert (data, options) == original

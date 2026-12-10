@@ -620,3 +620,133 @@ def test_snapshot_projection_hides_unknown_fields_and_free_text() -> None:
     assert public["last_state_change"] == raw["last_state_change"]
     assert public["spin_evidence_timestamps"] == raw["spin_evidence_timestamps"]
     assert raw == original
+
+
+# Wire key order recorded independently of the TypedDict declarations.
+_REPORT_KEYS = {
+    (): "config_entry sources required_sources_unavailable runtime detectors "
+    "storage_snapshot",
+    ("config_entry",): "version minor_version title data options",
+    ("sources",): "power_sensor current_sensor door_sensor vibration_sensor "
+    "leak_sensor energy_sensor plug_switch",
+    ("runtime",): "cycle_state state_machine_state last_transition_reason "
+    "last_state_change cycle_started_at laundry_present last_unloaded_at "
+    "tracking_enabled power current door_open vibration_active leak_detected "
+    "energy energy_unit rejected_transition_count last_rejected_transition "
+    "statistics",
+    ("runtime", "statistics"): "current_cycle_duration last_cycle_duration "
+    "cycle_energy_start cycle_energy_unit last_cycle_energy last_cycle_energy_unit "
+    "final_spin_detected",
+    ("detectors",): "activity spin finish lifecycle",
+    ("detectors", "activity"): "start_threshold activity_threshold "
+    "current_activity_threshold start_confirmation_seconds activity_detected "
+    "power_activity_detected current_activity_detected active_sources "
+    "start_candidate last_activity last_power_activity last_current_activity",
+    ("detectors", "spin"): "required_events window_seconds min_cycle_seconds "
+    "activity_max_age_seconds confidence evidence_count "
+    "latest_vibration_evidence_at confirmation_path gate_reason hybrid heating "
+    "electrical_candidate",
+    ("detectors", "spin", "hybrid"): "enabled required_events variant "
+    "effective_min_cycle_seconds",
+    ("detectors", "spin", "heating"): "state active detected_at power_threshold_w "
+    "confirmation_seconds observation_seconds heated_cycle_min_seconds "
+    "max_source_age_seconds observation_coverage_seconds "
+    "confirmation_coverage_seconds power_source_fresh",
+    ("detectors", "spin", "electrical_candidate"): "experimental candidate "
+    "candidate_since candidate_age_seconds heated_min_duration_seconds "
+    "window_seconds min_coverage_seconds max_source_age_seconds power_threshold_w "
+    "current_threshold_a power_rolling_median current_rolling_median "
+    "current_corroborated power_source_fresh current_source_fresh "
+    "power_coverage_seconds current_coverage_seconds",
+    ("detectors", "finish"): "confirmation_seconds final_spin_confirmation_seconds "
+    "running_fallback_confirmation_seconds quiet_since deadline remaining_seconds",
+    ("detectors", "lifecycle"): "arming_timeout_seconds finished_retention_seconds "
+    "power_unavailable_grace_seconds snapshot_max_age_seconds",
+    ("storage_snapshot",): "cycle_state last_transition_reason last_state_change "
+    "cycle_started_at last_unloaded_at heating_detected_at laundry_present "
+    "final_spin_detected heating_detected heating_not_seen cycle_energy_start "
+    "last_cycle_duration last_cycle_energy heating_detector_version "
+    "heating_power_threshold_w heating_confirmation_seconds "
+    "heating_observation_seconds heating_max_source_age_seconds cycle_energy_unit "
+    "last_cycle_energy_unit spin_evidence_timestamps",
+}
+_SOURCE_REPORT_KEYS = (
+    "configured required entity_id available entity_available state last_changed "
+    "last_updated attributes"
+)
+
+
+@pytest.mark.parametrize("with_energy", [False, True])
+async def test_report_section_order_and_export_parity(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+    with_energy: bool,
+) -> None:
+    """Preserve the complete fixed-section shape and both export contracts."""
+    entry = await _async_setup_entry(hass, include_energy=with_energy)
+    runtime = entry.runtime_data
+    # Hold the only changing statistic in this fixture fixed for exact parity.
+    monkeypatch.setattr(
+        type(runtime), "current_cycle_duration", property(lambda _: 123.0)
+    )
+    registry = dr.async_get(hass)
+    if hasattr(registry, "async_get_device_by_identifier"):
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, entry.entry_id), entry.entry_id
+        )
+    else:
+        device = registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device is not None
+
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    device_report = await async_get_device_diagnostics(hass, entry, device)
+    assert list(device_report) == [*report, "device"]
+    metadata = device_report.pop("device")
+    assert list(metadata) == ["name", "name_by_user", "manufacturer", "model"]
+    assert json.dumps(device_report, allow_nan=False) == json.dumps(
+        report, allow_nan=False
+    )
+    for path, keys in _REPORT_KEYS.items():
+        section = report
+        for key in path:
+            section = section[key]
+        assert list(section) == keys.split(), path
+    for source in report["sources"].values():
+        assert list(source) == _SOURCE_REPORT_KEYS.split()
+    assert report["runtime"]["statistics"]["current_cycle_duration"] == 123.0
+    assert report["sources"][CONF_ENERGY_SENSOR]["configured"] is with_energy
+    assert "device" not in report
+
+
+def test_typed_report_schema_matches_wire_keys() -> None:
+    """Keep declared sections aligned with the independent key inventory."""
+    from custom_components.laundry_monitor import diagnostic_schema as schema
+
+    sections = {
+        (): schema.DiagnosticsReport,
+        ("config_entry",): schema.ConfigEntryDiagnostics,
+        ("runtime",): schema.RuntimeDiagnostics,
+        ("runtime", "statistics"): schema.RuntimeStatistics,
+        ("detectors",): schema.DetectorDiagnostics,
+        ("detectors", "activity"): schema.ActivityDiagnostics,
+        ("detectors", "spin"): schema.SpinDiagnostics,
+        ("detectors", "spin", "hybrid"): schema.HybridDiagnostics,
+        ("detectors", "spin", "heating"): schema.HeatingDiagnostics,
+        ("detectors", "spin", "electrical_candidate"): (
+            schema.ElectricalCandidateDiagnostics
+        ),
+        ("detectors", "finish"): schema.FinishDiagnostics,
+        ("detectors", "lifecycle"): schema.LifecycleDiagnostics,
+    }
+    for path, section in sections.items():
+        required = _REPORT_KEYS[path].split()
+        optional = [] if path else ["device"]
+        assert list(section.__annotations__) == required + optional
+        assert section.__required_keys__ == frozenset(required)
+        assert section.__optional_keys__ == frozenset(optional)
+
+    source_keys = _SOURCE_REPORT_KEYS.split()
+    assert list(schema.SourceDiagnostics.__annotations__) == source_keys
+    assert schema.SourceDiagnostics.__required_keys__ == frozenset(source_keys)
+    assert schema.SourceDiagnostics.__optional_keys__ == frozenset()
