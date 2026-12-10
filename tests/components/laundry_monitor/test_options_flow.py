@@ -97,7 +97,7 @@ CUSTOM_OPTIONS = {
     CONF_SPIN_ACTIVITY_MAX_AGE: 150,
     CONF_ELECTRICAL_SPIN_WINDOW: 30,
     CONF_ELECTRICAL_SPIN_MIN_COVERAGE: 20,
-    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE: 30,
+    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE: 47,
     CONF_HEATING_CONFIRMATION: 40,
     CONF_HEATING_OBSERVATION: 360,
     CONF_HEATED_CYCLE_MIN_TIME: 1200,
@@ -408,7 +408,11 @@ async def test_options_are_saved_and_entry_is_reloaded(
     assert runtime.spin_detector.activity_max_age_seconds == 150
     assert runtime.electrical_spin_detector.window_seconds == 30
     assert runtime.electrical_spin_detector.min_coverage_seconds == 20
-    assert runtime.electrical_spin_detector.max_source_age_seconds == 30
+    assert original_runtime.electrical_spin_detector.max_source_age_seconds == 30
+    assert original_runtime.heating_detector.max_source_age_seconds == 30
+    assert runtime.electrical_spin_detector.max_source_age_seconds == 47
+    assert runtime.heating_detector.max_source_age_seconds == 47
+    assert runtime._snapshot().heating_max_source_age_seconds == 47
     assert runtime.electrical_spin_detector.power_threshold_w is None
     assert runtime.electrical_spin_detector.current_threshold_a is None
     assert runtime.heating_detector.power_threshold_w is None
