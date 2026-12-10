@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from datetime import timedelta
+from types import UnionType
+from typing import NotRequired, TypeAliasType, Union, get_args, get_origin, is_typeddict
 
 import pytest
 from homeassistant.const import (
@@ -16,13 +19,20 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from custom_components.laundry_monitor.const import (
     CONF_ACTIVITY_THRESHOLD,
     CONF_CURRENT_ACTIVITY_THRESHOLD,
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
+    CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD,
+    CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE,
+    CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
     CONF_ENERGY_SENSOR,
+    CONF_HEATING_POWER_THRESHOLD,
+    CONF_HYBRID_SPIN_ENABLED,
     CONF_LEAK_SENSOR,
     CONF_PLUG_SWITCH,
     CONF_POWER_SENSOR,
@@ -30,6 +40,14 @@ from custom_components.laundry_monitor.const import (
     CONF_TRACK_LAUNDRY,
     CONF_VIBRATION_SENSOR,
     DOMAIN,
+    EVENT_CYCLE_FINISHED,
+    EVENT_CYCLE_STARTED,
+    EVENT_FINAL_SPIN_DETECTED,
+    EVENT_MACHINE_UNLOADED,
+    EVENT_STATE_CHANGED,
+    REASON_POWER_ABOVE_START_THRESHOLD,
+    REASON_STATE_RECOVERY_FALLBACK,
+    REASON_STATE_RESTORED,
     LaundryCycleState,
 )
 from custom_components.laundry_monitor.diagnostic_privacy import (
@@ -42,6 +60,11 @@ from custom_components.laundry_monitor.diagnostics import (
     async_get_device_diagnostics,
 )
 from custom_components.laundry_monitor.repairs import required_source_issue_id
+from custom_components.laundry_monitor.storage import (
+    STORAGE_KEY,
+    STORAGE_VERSION,
+    RuntimeSnapshot,
+)
 
 from ._ha_compat import MockConfigEntry
 
@@ -750,3 +773,523 @@ def test_typed_report_schema_matches_wire_keys() -> None:
     assert list(schema.SourceDiagnostics.__annotations__) == source_keys
     assert schema.SourceDiagnostics.__required_keys__ == frozenset(source_keys)
     assert schema.SourceDiagnostics.__optional_keys__ == frozenset()
+
+
+def _matches_wire_type(value, annotation) -> bool:
+    """Check decoded JSON against declared types without bool/int coercion."""
+    if isinstance(annotation, TypeAliasType):
+        return _matches_wire_type(value, annotation.__value__)
+    if is_typeddict(annotation):
+        return (
+            type(value) is dict
+            and annotation.__required_keys__ <= value.keys()
+            and value.keys() <= annotation.__annotations__.keys()
+            and all(
+                _matches_wire_type(item, annotation.__annotations__[key])
+                for key, item in value.items()
+            )
+        )
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if origin is NotRequired:
+        return _matches_wire_type(value, args[0])
+    if origin in (UnionType, Union):
+        return any(_matches_wire_type(value, member) for member in args)
+    if origin is list:
+        return type(value) is list and all(
+            _matches_wire_type(item, args[0]) for item in value
+        )
+    if origin is dict:
+        return type(value) is dict and all(
+            _matches_wire_type(key, args[0]) and _matches_wire_type(item, args[1])
+            for key, item in value.items()
+        )
+    return type(value) is annotation
+
+
+def _assert_wire_report(report, *, device: bool) -> None:
+    """Pin fixed key order separately from recursive declared value types."""
+    from custom_components.laundry_monitor.diagnostic_schema import DiagnosticsReport
+
+    assert _matches_wire_type(report, DiagnosticsReport)
+    for path, keys in _REPORT_KEYS.items():
+        section = report
+        for key in path:
+            section = section[key]
+        if path == ("storage_snapshot",) and section is None:
+            continue
+        expected = keys.split()
+        if not path and device:
+            expected.append("device")
+        assert list(section) == expected, path
+    for source in report["sources"].values():
+        assert list(source) == _SOURCE_REPORT_KEYS.split()
+    if device:
+        assert list(report["device"]) == [
+            "name",
+            "name_by_user",
+            "manufacturer",
+            "model",
+        ]
+
+
+@pytest.mark.parametrize(
+    ("case", "power_state", "power_unit", "usable", "entity_available"),
+    [
+        ("idle_zero", "0", "W", True, True),
+        ("idle_missing", None, "W", False, False),
+        ("idle_unavailable", "unavailable", "W", False, False),
+        ("idle_bad_unit", "45", "V", False, True),
+        ("idle_private", "private_reading", "private_unit", False, True),
+        ("active", "0.12", "kW", True, True),
+        ("restored_detected", "0.12", "kW", True, True),
+        ("restored_not_seen", "0.12", "kW", True, True),
+        ("expired", "0", "W", True, True),
+    ],
+)
+async def test_end_to_end_diagnostics_contract(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    power_state: str | None,
+    power_unit: str,
+    usable: bool,
+    entity_available: bool,
+) -> None:
+    """Exercise real HA setup, source validity, active evidence and recovery."""
+    active = case == "active"
+    restored = case.startswith("restored_")
+    expired = case == "expired"
+    detected = case == "restored_detected"
+    full = active or restored or expired
+    running = active or restored
+    power_id = "sensor.private_contract_power"
+    current_id = "sensor.private_contract_current"
+    energy_id = "sensor.private_contract_energy"
+    title = "private_contract_title"
+    now = dt_util.utcnow()
+    started = now - timedelta(days=2) if expired else now - timedelta(minutes=20)
+    heating_at = started + timedelta(minutes=4) if detected else None
+
+    if power_state is not None:
+        hass.states.async_set(
+            power_id,
+            power_state,
+            {ATTR_UNIT_OF_MEASUREMENT: power_unit, "friendly_name": title},
+        )
+    data = {
+        CONF_NAME: title,
+        CONF_POWER_SENSOR: power_id,
+        CONF_TRACK_LAUNDRY: True,
+        "future_private_config": {"private_token": "private_value"},
+    }
+    options = {
+        CONF_HEATING_POWER_THRESHOLD: "1000",
+        CONF_ELECTRICAL_SPIN_POWER_THRESHOLD: "100",
+        CONF_ELECTRICAL_SPIN_MAX_SOURCE_AGE: "47",
+        CONF_HYBRID_SPIN_ENABLED: True,
+        "future_private_option": ["private_value"],
+    }
+    if full:
+        data.update({CONF_CURRENT_SENSOR: current_id, CONF_ENERGY_SENSOR: energy_id})
+        options[CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD] = "0.4"
+        hass.states.async_set(current_id, "500", {ATTR_UNIT_OF_MEASUREMENT: "mA"})
+        hass.states.async_set(energy_id, "12", {ATTR_UNIT_OF_MEASUREMENT: "kWh"})
+    elif case == "idle_bad_unit":
+        # A configured missing plug and unusable optional current are distinct
+        # from unconfigured roles; neither enters the required-source list.
+        data.update(
+            {
+                CONF_CURRENT_SENSOR: current_id,
+                CONF_PLUG_SWITCH: "switch.private_contract_missing",
+            }
+        )
+        hass.states.async_set(current_id, "0.5", {ATTR_UNIT_OF_MEASUREMENT: "V"})
+
+    entry = MockConfigEntry(domain=DOMAIN, title=title, data=data, options=options)
+    if restored or expired:
+        snapshot = RuntimeSnapshot(
+            cycle_state=LaundryCycleState.RUNNING,
+            last_transition_reason=REASON_POWER_ABOVE_START_THRESHOLD,
+            last_state_change=started,
+            cycle_started_at=started,
+            laundry_present=True,
+            cycle_energy_start=11.5,
+            cycle_energy_unit="kWh",
+            last_cycle_duration=1900.0,
+            last_cycle_energy=0.0,
+            last_cycle_energy_unit="kWh",
+            heating_detected=detected,
+            heating_detected_at=heating_at,
+            heating_not_seen=not detected,
+            heating_detector_version=1,
+            heating_power_threshold_w=1000.0,
+            heating_confirmation_seconds=30,
+            heating_observation_seconds=300,
+            heating_max_source_age_seconds=47,
+        )
+        await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(
+            {entry.entry_id: snapshot.as_storage_dict()}
+        )
+
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = entry.runtime_data
+    export_now = dt_util.utcnow()
+    if active:
+        # Start a real runtime cycle and send fresh HA source reports.
+        with monkeypatch.context() as clock:
+            clock.setattr(dt_util, "utcnow", lambda: export_now)
+            assert runtime.async_set_cycle_state(
+                LaundryCycleState.RUNNING, REASON_POWER_ABOVE_START_THRESHOLD
+            )
+            hass.states.async_set(power_id, "0.12", {ATTR_UNIT_OF_MEASUREMENT: "kW"})
+            hass.states.async_set(
+                current_id, "500", {ATTR_UNIT_OF_MEASUREMENT: "mA", "sequence": 1}
+            )
+            await hass.async_block_till_done()
+            started = runtime.cycle_started_at
+        assert started is not None
+        export_now = started + timedelta(seconds=25)
+        runtime._async_cycle_statistics_tick(export_now)
+        await hass.async_block_till_done()
+
+    registry = dr.async_get(hass)
+    if hasattr(registry, "async_get_device_by_identifier"):
+        device = registry.async_get_device_by_identifier(
+            (DOMAIN, entry.entry_id), entry.entry_id
+        )
+    else:
+        device = registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device is not None
+    device = registry.async_update_device(device.id, name_by_user=title)
+    await hass.async_block_till_done()
+    before = await runtime.state_store.async_get(entry.entry_id)
+    original_config = deepcopy((dict(entry.data), dict(entry.options)))
+    emitted: list[str] = []
+    for event_name in (
+        EVENT_CYCLE_STARTED,
+        EVENT_FINAL_SPIN_DETECTED,
+        EVENT_CYCLE_FINISHED,
+        EVENT_MACHINE_UNLOADED,
+        EVENT_STATE_CHANGED,
+    ):
+        hass.bus.async_listen(
+            event_name, lambda event: emitted.append(event.event_type)
+        )
+
+    # Freeze elapsed-time reads only while exporting; don't mock the builder,
+    # storage read or detector values. Decode JSON to check wire types.
+    with monkeypatch.context() as clock:
+        clock.setattr(dt_util, "utcnow", lambda: export_now)
+        entry_json = json.dumps(
+            await async_get_config_entry_diagnostics(hass, entry), allow_nan=False
+        )
+        device_json = json.dumps(
+            await async_get_device_diagnostics(hass, entry, device), allow_nan=False
+        )
+    report = json.loads(entry_json)
+    device_report = json.loads(device_json)
+    _assert_wire_report(report, device=False)
+    _assert_wire_report(device_report, device=True)
+    metadata = device_report.pop("device")
+    assert metadata == {
+        "name": REDACTED,
+        "name_by_user": REDACTED,
+        "manufacturer": "Laundry Monitor",
+        "model": "Washing Machine Monitor",
+    }
+    assert json.dumps(device_report, allow_nan=False) == entry_json
+    for secret in ("private_", entry.entry_id, device.id):
+        assert secret not in entry_json
+        assert secret not in device_json
+
+    config = report["config_entry"]
+    assert config["title"] == REDACTED
+    assert config["version"] == entry.version
+    assert config["minor_version"] == entry.minor_version
+    expected_data = {
+        CONF_NAME: REDACTED,
+        CONF_POWER_SENSOR: "sensor.source_1",
+        CONF_TRACK_LAUNDRY: True,
+    }
+    if full:
+        expected_data.update(
+            {
+                CONF_CURRENT_SENSOR: "sensor.source_2",
+                CONF_ENERGY_SENSOR: "sensor.source_3",
+            }
+        )
+    elif case == "idle_bad_unit":
+        expected_data.update(
+            {
+                CONF_CURRENT_SENSOR: "sensor.source_2",
+                CONF_PLUG_SWITCH: "switch.source_3",
+            }
+        )
+    assert config["data"] == expected_data
+    expected_options = {
+        key: value for key, value in options.items() if key != "future_private_option"
+    }
+    assert config["options"] == expected_options
+    for key, value in expected_options.items():
+        assert type(config["options"][key]) is type(value), key
+    assert report["required_sources_unavailable"] == (
+        [] if usable else [CONF_POWER_SENSOR]
+    )
+    source = report["sources"][CONF_POWER_SENSOR]
+    state = hass.states.get(power_id)
+    assert source == {
+        "configured": True,
+        "required": True,
+        "entity_id": "sensor.source_1",
+        "available": usable,
+        "entity_available": entity_available,
+        "state": REDACTED if case == "idle_private" else power_state,
+        "last_changed": state.last_changed.isoformat() if state else None,
+        "last_updated": state.last_updated.isoformat() if state else None,
+        "attributes": (
+            {}
+            if state is None
+            else {
+                "unit_of_measurement": (
+                    REDACTED if case == "idle_private" else power_unit
+                )
+            }
+        ),
+    }
+    for role, details in report["sources"].items():
+        if role not in expected_data:
+            assert details == {
+                "configured": False,
+                "required": False,
+                "entity_id": None,
+                "available": False,
+                "entity_available": False,
+                "state": None,
+                "last_changed": None,
+                "last_updated": None,
+                "attributes": {},
+            }
+        else:
+            assert details["entity_id"] == expected_data[role]
+    if full:
+        for role, entity, raw, unit in (
+            (CONF_CURRENT_SENSOR, current_id, "500", "mA"),
+            (CONF_ENERGY_SENSOR, energy_id, "12", "kWh"),
+        ):
+            state = hass.states.get(entity)
+            assert state is not None
+            assert report["sources"][role] == {
+                "configured": True,
+                "required": False,
+                "entity_id": expected_data[role],
+                "available": True,
+                "entity_available": True,
+                "state": raw,
+                "last_changed": state.last_changed.isoformat(),
+                "last_updated": state.last_updated.isoformat(),
+                "attributes": {"unit_of_measurement": unit},
+            }
+    if case == "idle_bad_unit":
+        current = report["sources"][CONF_CURRENT_SENSOR]
+        assert current["available"] is False
+        assert current["entity_available"] is True
+        assert current["state"] == "0.5"
+        plug = report["sources"][CONF_PLUG_SWITCH]
+        assert plug["configured"] is True
+        assert plug["available"] is plug["entity_available"] is False
+        assert plug["state"] is plug["last_updated"] is None
+
+    # Negative controls for recursive typing: a bool is not an integer and
+    # a nullable field is still required. Test copies only, never live state.
+    from custom_components.laundry_monitor.diagnostic_schema import DiagnosticsReport
+
+    invalid = deepcopy(report)
+    invalid["runtime"]["rejected_transition_count"] = False
+    assert not _matches_wire_type(invalid, DiagnosticsReport)
+    invalid = deepcopy(report)
+    del invalid["runtime"]["last_rejected_transition"]
+    assert not _matches_wire_type(invalid, DiagnosticsReport)
+
+    actual = report["runtime"]
+    assert (
+        actual["cycle_state"]
+        == actual["state_machine_state"]
+        == ("running" if running else "idle")
+    )
+    reason = (
+        REASON_POWER_ABOVE_START_THRESHOLD
+        if active
+        else REASON_STATE_RESTORED
+        if restored
+        else REASON_STATE_RECOVERY_FALLBACK
+        if expired
+        else "initial_setup"
+    )
+    assert actual["last_transition_reason"] == reason
+    assert actual["last_state_change"] == runtime.last_state_change.isoformat()
+    if running:
+        assert actual["last_state_change"] == started.isoformat()
+    assert actual["cycle_started_at"] == (started.isoformat() if running else None)
+    assert actual["laundry_present"] is (running or expired)
+    assert actual["tracking_enabled"] is True
+    assert actual["power"] == (120.0 if running else 0.0 if usable else None)
+    assert actual["current"] == (0.5 if full else None)
+    assert actual["energy"] == (12.0 if full else None)
+    assert actual["energy_unit"] == ("kWh" if full else None)
+    assert actual["door_open"] is actual["vibration_active"] is None
+    assert actual["leak_detected"] is False
+    assert actual["rejected_transition_count"] == 0
+    assert actual["last_rejected_transition"] is None
+    assert actual["last_unloaded_at"] is None
+
+    statistics = actual["statistics"]
+    assert statistics == {
+        "current_cycle_duration": (
+            round((export_now - started).total_seconds(), 1) if running else None
+        ),
+        "last_cycle_duration": 1900.0 if restored or expired else None,
+        "cycle_energy_start": 12.0 if active else 11.5 if restored else None,
+        "cycle_energy_unit": "kWh" if running else None,
+        "last_cycle_energy": 0.0 if restored or expired else None,
+        "last_cycle_energy_unit": "kWh" if restored or expired else None,
+        "final_spin_detected": False,
+    }
+    detectors = report["detectors"]
+    activity = detectors["activity"]
+    assert activity["start_threshold"] == 10.0
+    assert activity["activity_threshold"] == 5.0
+    assert activity["start_confirmation_seconds"] == 30
+    assert activity["current_activity_threshold"] == (
+        0.1 if CONF_CURRENT_SENSOR in data else None
+    )
+    assert activity["start_candidate"] is running
+    assert activity["power_activity_detected"] is running
+    assert activity["current_activity_detected"] is (True if full else None)
+    assert activity["activity_detected"] is (running or full)
+    assert activity["active_sources"] == (
+        ["power", "current"] if running else ["current"] if full else []
+    )
+    for key, present in (
+        ("last_activity", running or full),
+        ("last_power_activity", running),
+        ("last_current_activity", full),
+    ):
+        if present:
+            assert activity[key] is not None
+            assert dt_util.parse_datetime(activity[key]) is not None
+        else:
+            assert activity[key] is None
+    spin = detectors["spin"]
+    assert spin["required_events"] == 3
+    assert spin["window_seconds"] == 180
+    assert spin["min_cycle_seconds"] == 600
+    assert spin["activity_max_age_seconds"] == 120
+    assert spin["confidence"] == 0.0
+    assert spin["evidence_count"] == 0
+    assert spin["latest_vibration_evidence_at"] is None
+    assert spin["confirmation_path"] is None
+    assert spin["gate_reason"] == ("vibration_not_configured" if active else None)
+    assert spin["hybrid"] == {
+        "enabled": True,
+        "required_events": 2,
+        "variant": None,
+        "effective_min_cycle_seconds": (900 if detected else 600 if restored else None),
+    }
+    heating = spin["heating"]
+    assert heating == {
+        "state": "detected" if detected else "not_seen" if restored else "unknown",
+        "active": False,
+        "detected_at": heating_at.isoformat() if detected else None,
+        "power_threshold_w": 1000.0,
+        "confirmation_seconds": 30,
+        "observation_seconds": 300,
+        "heated_cycle_min_seconds": 900,
+        "max_source_age_seconds": 47,
+        "observation_coverage_seconds": (
+            25.0 if active else 300.0 if restored and not detected else 0.0
+        ),
+        "confirmation_coverage_seconds": 0.0,
+        "power_source_fresh": active,
+    }
+    electrical = spin["electrical_candidate"]
+    assert electrical == {
+        "experimental": True,
+        "candidate": active,
+        "candidate_since": export_now.isoformat() if active else None,
+        "candidate_age_seconds": 0.0 if active else None,
+        "heated_min_duration_seconds": 45,
+        "window_seconds": 30,
+        "min_coverage_seconds": 20,
+        "max_source_age_seconds": 47,
+        "power_threshold_w": 100.0,
+        "current_threshold_a": 0.4 if full else None,
+        "power_rolling_median": 120.0 if active else None,
+        "current_rolling_median": 0.5 if active else None,
+        "current_corroborated": True if active else None,
+        "power_source_fresh": active,
+        "current_source_fresh": active,
+        "power_coverage_seconds": 25.0 if active else 0.0,
+        "current_coverage_seconds": 25.0 if active else 0.0,
+    }
+    assert detectors["finish"] == {
+        "confirmation_seconds": 180,
+        "final_spin_confirmation_seconds": 180,
+        "running_fallback_confirmation_seconds": 600,
+        "quiet_since": None,
+        "deadline": None,
+        "remaining_seconds": None,
+    }
+    assert detectors["lifecycle"] == {
+        "arming_timeout_seconds": 1800,
+        "finished_retention_seconds": 300,
+        "power_unavailable_grace_seconds": 120,
+        "snapshot_max_age_seconds": 86400,
+    }
+
+    saved = report["storage_snapshot"]
+    if not full:
+        assert saved is None
+    else:
+        expected_snapshot = {
+            "cycle_state": "running" if running else "idle",
+            # A restored, compatible snapshot retains its stored reason;
+            # the runtime independently reports state_restored.
+            "last_transition_reason": (
+                REASON_STATE_RECOVERY_FALLBACK
+                if expired
+                else REASON_POWER_ABOVE_START_THRESHOLD
+            ),
+            "last_state_change": (
+                actual["last_state_change"] if expired else started.isoformat()
+            ),
+            "cycle_started_at": started.isoformat() if running else None,
+            "last_unloaded_at": None,
+            "heating_detected_at": heating_at.isoformat() if detected else None,
+            "laundry_present": True,
+            "final_spin_detected": False,
+            "heating_detected": detected,
+            "heating_not_seen": restored and not detected,
+            "cycle_energy_start": 12.0 if active else 11.5 if restored else None,
+            "last_cycle_duration": 1900.0 if restored or expired else None,
+            "last_cycle_energy": 0.0 if restored or expired else None,
+            "heating_detector_version": 1,
+            "heating_power_threshold_w": 1000.0,
+            "heating_confirmation_seconds": 30,
+            "heating_observation_seconds": 300,
+            "heating_max_source_age_seconds": 47,
+            "cycle_energy_unit": "kWh" if running else None,
+            "last_cycle_energy_unit": "kWh" if restored or expired else None,
+            "spin_evidence_timestamps": [],
+        }
+        assert saved == expected_snapshot
+        for key, value in expected_snapshot.items():
+            assert type(saved[key]) is type(value), key
+
+    await hass.async_block_till_done()
+    assert emitted == []
+    assert (dict(entry.data), dict(entry.options)) == original_config
+    assert await runtime.state_store.async_get(entry.entry_id) == before

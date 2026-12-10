@@ -409,6 +409,8 @@ Adding an optional current source must not require new public cycle states.
 
 # 7. Diagnostics
 
+The downloadable integration-owned payload follows the [diagnostics contract](DIAGNOSTICS.md). Entry and device exports share an explicit typed section builder and the same privacy boundary. The report includes live and persisted context independently of diagnostic entity enablement and publication cadence; it is not derived from entity descriptions or arbitrary runtime attributes.
+
 Every state transition should include:
 
 * previous state;
