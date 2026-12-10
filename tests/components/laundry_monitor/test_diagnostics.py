@@ -1115,8 +1115,10 @@ async def test_end_to_end_diagnostics_contract(
     assert not _matches_wire_type(invalid, DiagnosticsReport)
 
     actual = report["runtime"]
-    assert actual["cycle_state"] == actual["state_machine_state"] == (
-        "running" if running else "idle"
+    assert (
+        actual["cycle_state"]
+        == actual["state_machine_state"]
+        == ("running" if running else "idle")
     )
     reason = (
         REASON_POWER_ABOVE_START_THRESHOLD
@@ -1195,9 +1197,7 @@ async def test_end_to_end_diagnostics_contract(
         "enabled": True,
         "required_events": 2,
         "variant": None,
-        "effective_min_cycle_seconds": (
-            900 if detected else 600 if restored else None
-        ),
+        "effective_min_cycle_seconds": (900 if detected else 600 if restored else None),
     }
     heating = spin["heating"]
     assert heating == {
