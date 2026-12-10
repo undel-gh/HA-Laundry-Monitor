@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from datetime import datetime
 from math import isfinite
 from typing import Any
@@ -18,6 +18,11 @@ from homeassistant.util.unit_conversion import (
 from . import const as c
 
 REDACTED = "**REDACTED**"
+
+# Sanitized output types, not types for untrusted input mappings.
+type DiagnosticScalar = bool | int | float | str | None
+type ConfigProjection = dict[str, DiagnosticScalar]
+type SnapshotProjection = dict[str, DiagnosticScalar | list[str | None]]
 
 _SOURCE_KEYS = (
     c.CONF_POWER_SENSOR,
@@ -99,7 +104,7 @@ _STATES = {state.value for state in c.LaundryCycleState}
 _NUMERIC_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
-def _allowed(value: Any, allowed: set[str]) -> str | None:
+def _allowed(value: Any, allowed: Set[str | None]) -> str | None:
     """Keep only recognized string labels and null."""
     if value is None:
         return None
@@ -177,9 +182,9 @@ def safe_source_state(value: str, *, numeric: bool) -> str:
     return REDACTED
 
 
-def safe_source_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
+def safe_source_attributes(attributes: Mapping[str, Any]) -> dict[str, str | None]:
     """Project only known technical attributes and recognized labels."""
-    allowed = {
+    allowed: dict[str, Set[str | None]] = {
         "device_class": _DEVICE_CLASSES,
         "state_class": _STATE_CLASSES,
         "unit_of_measurement": _UNITS,
@@ -226,9 +231,11 @@ class SourceAliases:
             return REDACTED
         return self._aliases.get(value, REDACTED)
 
-    def project(self, config: Mapping[str, Any]) -> dict[str, Any]:
+    def project(self, config: Mapping[str, Any]) -> ConfigProjection:
         """Project recognized configuration keys without copying extras."""
-        result = {key: self.get(config[key]) for key in _SOURCE_KEYS if key in config}
+        result: ConfigProjection = {
+            key: self.get(config[key]) for key in _SOURCE_KEYS if key in config
+        }
         if CONF_NAME in config:
             result[CONF_NAME] = private_label(config[CONF_NAME])
         result.update(
@@ -254,9 +261,9 @@ def _safe_timestamp(value: Any) -> str | None:
     return REDACTED
 
 
-def safe_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
+def safe_snapshot(snapshot: Mapping[str, Any]) -> SnapshotProjection:
     """Project the current storage schema, excluding unknown future keys."""
-    result = {
+    result: SnapshotProjection = {
         "cycle_state": _allowed(snapshot.get("cycle_state"), _STATES),
         "last_transition_reason": safe_reason(snapshot.get("last_transition_reason")),
     }
@@ -298,7 +305,7 @@ def safe_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
 
 def safe_device_metadata(
     *, name: Any, name_by_user: Any, manufacturer: Any, model: Any
-) -> dict[str, Any]:
+) -> dict[str, str | None]:
     """Keep only fixed product metadata, not registry overrides."""
     return {
         "name": private_label(name),

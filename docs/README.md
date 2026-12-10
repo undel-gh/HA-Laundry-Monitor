@@ -16,6 +16,7 @@
 - [Specification](reference/SPECIFICATION.md) — product scope and detection model.
 - [Requirements](reference/REQUIREMENTS.md) — functional and non-functional requirements.
 - [Architecture](reference/ARCHITECTURE.md) — component responsibilities and data flow.
+- [Diagnostics contract](reference/DIAGNOSTICS.md) — report sections, privacy projections and schema expectations.
 - [State machine](reference/STATE_MACHINE.md) — states, gates, timers, recovery and invariants.
 - [Project map](../PROJECT_MAP.md) — task → documentation → implementation → tests.
 
@@ -53,6 +54,7 @@ Run from the repository root after staging new Markdown files. The check reads t
 - [Спецификация](reference/SPECIFICATION.md) — назначение, область применения и модель обнаружения.
 - [Требования](reference/REQUIREMENTS.md) — функциональные и нефункциональные требования.
 - [Архитектура](reference/ARCHITECTURE.md) — компоненты и потоки данных.
+- [Контракт диагностики (EN)](reference/DIAGNOSTICS.md) — структура отчёта, приватность и контракт схемы.
 - [Конечный автомат](reference/STATE_MACHINE.md) — состояния, условия переходов, таймеры и восстановление.
 - [Карта проекта](../PROJECT_MAP.md) — задача → документация → реализация → тесты.
 
