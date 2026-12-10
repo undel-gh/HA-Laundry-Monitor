@@ -536,7 +536,8 @@ def test_option_schema_contract(with_current: bool, saved: bool) -> None:
     ]
     actual = list(schema.schema.items())
     assert [marker.schema for marker, _ in actual] == [item[0] for item in expected]
-    for (marker, selector), (key, required, bounds) in zip(actual, expected, strict=True):
+    for (marker, selector), contract in zip(actual, expected, strict=True):
+        key, required, bounds = contract
         assert type(marker) is (vol.Required if required else vol.Optional)
         if required:
             assert marker.default() == defaults[key]
