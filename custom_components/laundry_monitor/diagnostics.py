@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 from homeassistant.const import (
     STATE_UNAVAILABLE,
@@ -33,6 +32,22 @@ from .diagnostic_privacy import (
     safe_source_state,
     safe_unit,
 )
+from .diagnostic_schema import (
+    ActivityDiagnostics,
+    ConfigEntryDiagnostics,
+    DetectorDiagnostics,
+    DiagnosticsReport,
+    ElectricalCandidateDiagnostics,
+    FinishDiagnostics,
+    HeatingDiagnostics,
+    HybridDiagnostics,
+    LifecycleDiagnostics,
+    RuntimeDiagnostics,
+    RuntimeStatistics,
+    SourceDiagnostics,
+    SpinDiagnostics,
+)
+from .runtime import LaundryMonitorRuntime
 from .source_units import normalized_current, normalized_power, state_as_float
 
 _SOURCE_DEFINITIONS: tuple[tuple[str, bool, bool], ...] = (
@@ -53,13 +68,13 @@ def _serialize_datetime(value: datetime | None) -> str | None:
 
 def _source_diagnostics(
     hass: HomeAssistant,
-    entity_id: str | None,
+    entity_id: object,
     *,
     source_key: str,
     public_entity_id: str | None,
     required: bool,
     numeric: bool,
-) -> dict[str, Any]:
+) -> SourceDiagnostics:
     """Report HA availability separately from detector-usable measurements."""
     if not entity_id:
         return {
@@ -120,10 +135,207 @@ def _source_diagnostics(
     }
 
 
+def _config_entry_diagnostics(
+    entry: LaundryMonitorConfigEntry, aliases: SourceAliases
+) -> ConfigEntryDiagnostics:
+    """Project saved configuration using the report-local aliases."""
+    return {
+        "version": entry.version,
+        "minor_version": entry.minor_version,
+        "title": private_label(entry.title),
+        "data": aliases.project(entry.data),
+        "options": aliases.project(entry.options),
+    }
+
+
+def _runtime_statistics(runtime: LaundryMonitorRuntime) -> RuntimeStatistics:
+    """Report current and completed cycle statistics."""
+    return {
+        "current_cycle_duration": runtime.current_cycle_duration,
+        "last_cycle_duration": runtime.last_cycle_duration,
+        "cycle_energy_start": runtime.cycle_energy_start,
+        "cycle_energy_unit": safe_unit(runtime.cycle_energy_unit),
+        "last_cycle_energy": runtime.last_cycle_energy,
+        "last_cycle_energy_unit": safe_unit(runtime.last_cycle_energy_unit),
+        "final_spin_detected": runtime.final_spin_detected,
+    }
+
+
+def _runtime_diagnostics(runtime: LaundryMonitorRuntime) -> RuntimeDiagnostics:
+    """Report runtime state and normalized measurements."""
+    return {
+        "cycle_state": runtime.cycle_state.value,
+        "state_machine_state": runtime.state_machine.state.value,
+        "last_transition_reason": safe_reason(runtime.last_transition_reason),
+        "last_state_change": _serialize_datetime(runtime.last_state_change),
+        "cycle_started_at": _serialize_datetime(runtime.cycle_started_at),
+        "laundry_present": runtime.laundry_present,
+        "last_unloaded_at": _serialize_datetime(runtime.last_unloaded_at),
+        "tracking_enabled": runtime.tracking_enabled,
+        "power": runtime.power,
+        "current": runtime.current,
+        "door_open": runtime.door_open,
+        "vibration_active": runtime.vibration_active,
+        "leak_detected": runtime.leak_detected,
+        "energy": runtime.energy,
+        "energy_unit": safe_unit(runtime.energy_unit),
+        "rejected_transition_count": runtime.rejected_transition_count,
+        "last_rejected_transition": safe_rejected_transition(
+            runtime.last_rejected_transition
+        ),
+        "statistics": _runtime_statistics(runtime),
+    }
+
+
+def _activity_diagnostics(runtime: LaundryMonitorRuntime) -> ActivityDiagnostics:
+    """Report activity detector evidence."""
+    return {
+        "start_threshold": runtime.activity_detector.start_threshold,
+        "activity_threshold": runtime.activity_detector.activity_threshold,
+        "current_activity_threshold": (
+            runtime.activity_detector.current_activity_threshold
+        ),
+        "start_confirmation_seconds": runtime.start_confirmation_seconds,
+        "activity_detected": runtime.activity_detected,
+        "power_activity_detected": runtime.power_activity_detected,
+        "current_activity_detected": runtime.current_activity_detected,
+        "active_sources": [
+            source
+            for source, active in (
+                ("power", runtime.power_activity_detected),
+                ("current", runtime.current_activity_detected),
+            )
+            if active is True
+        ],
+        "start_candidate": runtime.activity_detector.start_candidate,
+        "last_activity": _serialize_datetime(runtime.last_activity),
+        "last_power_activity": _serialize_datetime(runtime.last_power_activity),
+        "last_current_activity": _serialize_datetime(runtime.last_current_activity),
+    }
+
+
+def _hybrid_diagnostics(runtime: LaundryMonitorRuntime) -> HybridDiagnostics:
+    """Report hybrid settings and confirmation metadata."""
+    return {
+        "enabled": runtime.hybrid_spin_enabled,
+        "required_events": runtime.hybrid_spin_required_events,
+        "variant": runtime.final_spin_hybrid_variant,
+        "effective_min_cycle_seconds": runtime.effective_hybrid_min_cycle_seconds,
+    }
+
+
+def _heating_diagnostics(runtime: LaundryMonitorRuntime) -> HeatingDiagnostics:
+    """Report heating context and freshness."""
+    return {
+        "state": runtime.heating_state.value,
+        "active": runtime.heating_detector.heating_active,
+        "detected_at": _serialize_datetime(runtime.heating_detector.detected_at),
+        "power_threshold_w": runtime.heating_detector.power_threshold_w,
+        "confirmation_seconds": runtime.heating_detector.confirmation_seconds,
+        "observation_seconds": runtime.heating_detector.observation_seconds,
+        "heated_cycle_min_seconds": runtime.heated_cycle_min_seconds,
+        "max_source_age_seconds": runtime.heating_detector.max_source_age_seconds,
+        "observation_coverage_seconds": (
+            runtime.heating_detector.observation_coverage_seconds
+        ),
+        "confirmation_coverage_seconds": (
+            runtime.heating_detector.confirmation_coverage_seconds
+        ),
+        "power_source_fresh": runtime.heating_detector.power_source_fresh,
+    }
+
+
+def _electrical_candidate_diagnostics(
+    runtime: LaundryMonitorRuntime,
+) -> ElectricalCandidateDiagnostics:
+    """Report electrical candidate and per-channel evidence."""
+    return {
+        "experimental": True,
+        "candidate": runtime.spin_electrical_candidate,
+        "candidate_since": _serialize_datetime(runtime.spin_electrical_candidate_since),
+        "candidate_age_seconds": runtime.spin_electrical_candidate_age_seconds,
+        "heated_min_duration_seconds": (
+            runtime.heated_electrical_candidate_min_duration_seconds
+        ),
+        "window_seconds": runtime.electrical_spin_detector.window_seconds,
+        "min_coverage_seconds": runtime.electrical_spin_detector.min_coverage_seconds,
+        "max_source_age_seconds": (
+            runtime.electrical_spin_detector.max_source_age_seconds
+        ),
+        "power_threshold_w": runtime.electrical_spin_detector.power_threshold_w,
+        "current_threshold_a": runtime.electrical_spin_detector.current_threshold_a,
+        "power_rolling_median": runtime.spin_power_rolling_median,
+        "current_rolling_median": runtime.spin_current_rolling_median,
+        "current_corroborated": runtime.electrical_spin_detector.current_corroborated,
+        "power_source_fresh": runtime.electrical_spin_detector.power_source_fresh,
+        "current_source_fresh": runtime.electrical_spin_detector.current_source_fresh,
+        "power_coverage_seconds": (
+            runtime.electrical_spin_detector.power_coverage_seconds
+        ),
+        "current_coverage_seconds": (
+            runtime.electrical_spin_detector.current_coverage_seconds
+        ),
+    }
+
+
+def _spin_diagnostics(runtime: LaundryMonitorRuntime) -> SpinDiagnostics:
+    """Report spin evidence and nested confirmation context."""
+    return {
+        "required_events": runtime.spin_detector.required_events,
+        "window_seconds": runtime.spin_detector.window_seconds,
+        "min_cycle_seconds": runtime.spin_detector.min_cycle_seconds,
+        "activity_max_age_seconds": runtime.spin_detector.activity_max_age_seconds,
+        "confidence": runtime.final_spin_confidence,
+        "evidence_count": runtime.final_spin_evidence_count,
+        "latest_vibration_evidence_at": _serialize_datetime(
+            runtime.spin_detector.latest_evidence_at
+        ),
+        "confirmation_path": runtime.final_spin_confirmation_path,
+        "gate_reason": runtime.spin_gate_reason,
+        "hybrid": _hybrid_diagnostics(runtime),
+        "heating": _heating_diagnostics(runtime),
+        "electrical_candidate": _electrical_candidate_diagnostics(runtime),
+    }
+
+
+def _finish_diagnostics(runtime: LaundryMonitorRuntime) -> FinishDiagnostics:
+    """Report both finish confirmation paths."""
+    return {
+        "confirmation_seconds": runtime.finish_detector.confirmation_seconds,
+        "final_spin_confirmation_seconds": runtime.finish_detector.confirmation_seconds,
+        "running_fallback_confirmation_seconds": (
+            runtime.running_finish_detector.confirmation_seconds
+        ),
+        "quiet_since": _serialize_datetime(runtime.finish_quiet_since),
+        "deadline": _serialize_datetime(runtime.finish_deadline),
+        "remaining_seconds": runtime.finish_remaining_seconds,
+    }
+
+
+def _lifecycle_diagnostics(runtime: LaundryMonitorRuntime) -> LifecycleDiagnostics:
+    """Report lifecycle time limits."""
+    return {
+        "arming_timeout_seconds": runtime.arming_timeout_seconds,
+        "finished_retention_seconds": runtime.finished_retention_seconds,
+        "power_unavailable_grace_seconds": runtime.power_unavailable_grace_seconds,
+        "snapshot_max_age_seconds": runtime.snapshot_max_age_seconds,
+    }
+
+
+def _detector_diagnostics(runtime: LaundryMonitorRuntime) -> DetectorDiagnostics:
+    """Build the detector sections in report order."""
+    return {
+        "activity": _activity_diagnostics(runtime),
+        "spin": _spin_diagnostics(runtime),
+        "finish": _finish_diagnostics(runtime),
+        "lifecycle": _lifecycle_diagnostics(runtime),
+    }
+
+
 async def _async_build_diagnostics(
     hass: HomeAssistant,
     entry: LaundryMonitorConfigEntry,
-) -> dict[str, Any]:
+) -> DiagnosticsReport:
     """Build diagnostics shared by config-entry and device exports."""
     runtime = entry.runtime_data
     aliases = SourceAliases(entry.data, entry.options)
@@ -143,187 +355,15 @@ async def _async_build_diagnostics(
     snapshot = await runtime.state_store.async_get(entry.entry_id)
 
     return {
-        "config_entry": {
-            "version": entry.version,
-            "minor_version": entry.minor_version,
-            "title": private_label(entry.title),
-            "data": aliases.project(entry.data),
-            "options": aliases.project(entry.options),
-        },
+        "config_entry": _config_entry_diagnostics(entry, aliases),
         "sources": sources,
         "required_sources_unavailable": [
             source_key
             for source_key, required, _numeric in _SOURCE_DEFINITIONS
             if required and not sources[source_key]["available"]
         ],
-        "runtime": {
-            "cycle_state": runtime.cycle_state.value,
-            "state_machine_state": runtime.state_machine.state.value,
-            "last_transition_reason": safe_reason(runtime.last_transition_reason),
-            "last_state_change": _serialize_datetime(runtime.last_state_change),
-            "cycle_started_at": _serialize_datetime(runtime.cycle_started_at),
-            "laundry_present": runtime.laundry_present,
-            "last_unloaded_at": _serialize_datetime(runtime.last_unloaded_at),
-            "tracking_enabled": runtime.tracking_enabled,
-            "power": runtime.power,
-            "current": runtime.current,
-            "door_open": runtime.door_open,
-            "vibration_active": runtime.vibration_active,
-            "leak_detected": runtime.leak_detected,
-            "energy": runtime.energy,
-            "energy_unit": safe_unit(runtime.energy_unit),
-            "rejected_transition_count": (runtime.rejected_transition_count),
-            "last_rejected_transition": safe_rejected_transition(
-                runtime.last_rejected_transition
-            ),
-            "statistics": {
-                "current_cycle_duration": (runtime.current_cycle_duration),
-                "last_cycle_duration": runtime.last_cycle_duration,
-                "cycle_energy_start": runtime.cycle_energy_start,
-                "cycle_energy_unit": safe_unit(runtime.cycle_energy_unit),
-                "last_cycle_energy": runtime.last_cycle_energy,
-                "last_cycle_energy_unit": safe_unit(runtime.last_cycle_energy_unit),
-                "final_spin_detected": runtime.final_spin_detected,
-            },
-        },
-        "detectors": {
-            "activity": {
-                "start_threshold": (runtime.activity_detector.start_threshold),
-                "activity_threshold": (runtime.activity_detector.activity_threshold),
-                "current_activity_threshold": (
-                    runtime.activity_detector.current_activity_threshold
-                ),
-                "start_confirmation_seconds": (runtime.start_confirmation_seconds),
-                "activity_detected": runtime.activity_detected,
-                "power_activity_detected": (runtime.power_activity_detected),
-                "current_activity_detected": (runtime.current_activity_detected),
-                "active_sources": [
-                    source
-                    for source, active in (
-                        ("power", runtime.power_activity_detected),
-                        ("current", runtime.current_activity_detected),
-                    )
-                    if active is True
-                ],
-                "start_candidate": (runtime.activity_detector.start_candidate),
-                "last_activity": _serialize_datetime(runtime.last_activity),
-                "last_power_activity": _serialize_datetime(runtime.last_power_activity),
-                "last_current_activity": _serialize_datetime(
-                    runtime.last_current_activity
-                ),
-            },
-            "spin": {
-                "required_events": (runtime.spin_detector.required_events),
-                "window_seconds": (runtime.spin_detector.window_seconds),
-                "min_cycle_seconds": (runtime.spin_detector.min_cycle_seconds),
-                "activity_max_age_seconds": (
-                    runtime.spin_detector.activity_max_age_seconds
-                ),
-                "confidence": runtime.final_spin_confidence,
-                "evidence_count": (runtime.final_spin_evidence_count),
-                "latest_vibration_evidence_at": _serialize_datetime(
-                    runtime.spin_detector.latest_evidence_at
-                ),
-                "confirmation_path": runtime.final_spin_confirmation_path,
-                "gate_reason": runtime.spin_gate_reason,
-                "hybrid": {
-                    "enabled": runtime.hybrid_spin_enabled,
-                    "required_events": runtime.hybrid_spin_required_events,
-                    "variant": runtime.final_spin_hybrid_variant,
-                    "effective_min_cycle_seconds": (
-                        runtime.effective_hybrid_min_cycle_seconds
-                    ),
-                },
-                "heating": {
-                    "state": runtime.heating_state.value,
-                    "active": runtime.heating_detector.heating_active,
-                    "detected_at": _serialize_datetime(
-                        runtime.heating_detector.detected_at
-                    ),
-                    "power_threshold_w": (runtime.heating_detector.power_threshold_w),
-                    "confirmation_seconds": (
-                        runtime.heating_detector.confirmation_seconds
-                    ),
-                    "observation_seconds": (
-                        runtime.heating_detector.observation_seconds
-                    ),
-                    "heated_cycle_min_seconds": (runtime.heated_cycle_min_seconds),
-                    "max_source_age_seconds": (
-                        runtime.heating_detector.max_source_age_seconds
-                    ),
-                    "observation_coverage_seconds": (
-                        runtime.heating_detector.observation_coverage_seconds
-                    ),
-                    "confirmation_coverage_seconds": (
-                        runtime.heating_detector.confirmation_coverage_seconds
-                    ),
-                    "power_source_fresh": (runtime.heating_detector.power_source_fresh),
-                },
-                "electrical_candidate": {
-                    "experimental": True,
-                    "candidate": runtime.spin_electrical_candidate,
-                    "candidate_since": _serialize_datetime(
-                        runtime.spin_electrical_candidate_since
-                    ),
-                    "candidate_age_seconds": (
-                        runtime.spin_electrical_candidate_age_seconds
-                    ),
-                    "heated_min_duration_seconds": (
-                        runtime.heated_electrical_candidate_min_duration_seconds
-                    ),
-                    "window_seconds": (runtime.electrical_spin_detector.window_seconds),
-                    "min_coverage_seconds": (
-                        runtime.electrical_spin_detector.min_coverage_seconds
-                    ),
-                    "max_source_age_seconds": (
-                        runtime.electrical_spin_detector.max_source_age_seconds
-                    ),
-                    "power_threshold_w": (
-                        runtime.electrical_spin_detector.power_threshold_w
-                    ),
-                    "current_threshold_a": (
-                        runtime.electrical_spin_detector.current_threshold_a
-                    ),
-                    "power_rolling_median": (runtime.spin_power_rolling_median),
-                    "current_rolling_median": (runtime.spin_current_rolling_median),
-                    "current_corroborated": (
-                        runtime.electrical_spin_detector.current_corroborated
-                    ),
-                    "power_source_fresh": (
-                        runtime.electrical_spin_detector.power_source_fresh
-                    ),
-                    "current_source_fresh": (
-                        runtime.electrical_spin_detector.current_source_fresh
-                    ),
-                    "power_coverage_seconds": (
-                        runtime.electrical_spin_detector.power_coverage_seconds
-                    ),
-                    "current_coverage_seconds": (
-                        runtime.electrical_spin_detector.current_coverage_seconds
-                    ),
-                },
-            },
-            "finish": {
-                "confirmation_seconds": (runtime.finish_detector.confirmation_seconds),
-                "final_spin_confirmation_seconds": (
-                    runtime.finish_detector.confirmation_seconds
-                ),
-                "running_fallback_confirmation_seconds": (
-                    runtime.running_finish_detector.confirmation_seconds
-                ),
-                "quiet_since": _serialize_datetime(runtime.finish_quiet_since),
-                "deadline": _serialize_datetime(runtime.finish_deadline),
-                "remaining_seconds": (runtime.finish_remaining_seconds),
-            },
-            "lifecycle": {
-                "arming_timeout_seconds": runtime.arming_timeout_seconds,
-                "finished_retention_seconds": (runtime.finished_retention_seconds),
-                "power_unavailable_grace_seconds": (
-                    runtime.power_unavailable_grace_seconds
-                ),
-                "snapshot_max_age_seconds": (runtime.snapshot_max_age_seconds),
-            },
-        },
+        "runtime": _runtime_diagnostics(runtime),
+        "detectors": _detector_diagnostics(runtime),
         "storage_snapshot": (
             safe_snapshot(snapshot.as_storage_dict()) if snapshot is not None else None
         ),
@@ -333,7 +373,7 @@ async def _async_build_diagnostics(
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant,
     entry: LaundryMonitorConfigEntry,
-) -> dict[str, Any]:
+) -> DiagnosticsReport:
     """Return diagnostics for a Laundry Monitor config entry."""
     return await _async_build_diagnostics(hass, entry)
 
@@ -342,7 +382,7 @@ async def async_get_device_diagnostics(
     hass: HomeAssistant,
     entry: LaundryMonitorConfigEntry,
     device: dr.DeviceEntry,
-) -> dict[str, Any]:
+) -> DiagnosticsReport:
     """Return diagnostics for a Laundry Monitor device."""
     diagnostics = await _async_build_diagnostics(hass, entry)
     diagnostics["device"] = safe_device_metadata(

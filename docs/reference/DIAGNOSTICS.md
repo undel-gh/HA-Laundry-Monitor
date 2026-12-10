@@ -2,9 +2,9 @@
 
 Issue #41. Baseline: `8f7777a0b42fa0c01a24ce949b5c47213af7e87b`, Validate #669.
 This document records the existing integration-owned payload, not a new
-wire-format version. Stage 1 covers the privacy projection boundary;
-subsequent stages will complete the nested report schema, section builders,
-contract tests and user guidance.
+wire-format version. Stage 1 types the privacy projection boundary. Stage 2
+specifies the nested report and splits the builder without changing its
+payload. Stage 3 will complete end-to-end contracts and EN/RU user guidance.
 
 ## Export boundaries and consumers
 
@@ -78,6 +78,76 @@ patterns; inspect the whole downloaded file before sharing. Only synthetic
 fixtures are used for regression tests. No real household diagnostics belong
 in public tests or issues.
 
+## Typed report and section builders (stage 2)
+
+The explicit field/type declarations live in
+[`diagnostic_schema.py`](../../custom_components/laundry_monitor/diagnostic_schema.py).
+They describe ordinary JSON-compatible dictionaries; no runtime validation,
+new serialization layer, schema-version key or data migration is introduced.
+Every declared field is required except the top-level `device` field, which
+is present only for the device export. Nullable fields remain present with
+null values when the corresponding observation, configuration or evidence
+is absent. False and zero are valid values, not absence.
+
+| Section / path | Declared type | Builder |
+| --- | --- | --- |
+| Root | DiagnosticsReport | _async_build_diagnostics |
+| config_entry | ConfigEntryDiagnostics | _config_entry_diagnostics |
+| sources (each of seven roles) | SourceDiagnostics | _source_diagnostics |
+| required_sources_unavailable | list[str] | shared root builder |
+| runtime | RuntimeDiagnostics | _runtime_diagnostics |
+| runtime.statistics | RuntimeStatistics | _runtime_statistics |
+| detectors | DetectorDiagnostics | _detector_diagnostics |
+| detectors.activity | ActivityDiagnostics | _activity_diagnostics |
+| detectors.spin | SpinDiagnostics | _spin_diagnostics |
+| detectors.spin.hybrid | HybridDiagnostics | _hybrid_diagnostics |
+| detectors.spin.heating | HeatingDiagnostics | _heating_diagnostics |
+| detectors.spin.electrical_candidate | ElectricalCandidateDiagnostics | _electrical_candidate_diagnostics |
+| detectors.finish | FinishDiagnostics | _finish_diagnostics |
+| detectors.lifecycle | LifecycleDiagnostics | _lifecycle_diagnostics |
+| storage_snapshot | SnapshotProjection or null | safe_snapshot |
+| device | dict[str, str or null], device-only | safe_device_metadata |
+
+The 13 TypedDict declarations specify fixed report sections. The source-role
+mapping retains the existing seven-role definition in the builder, rather
+than introducing a competing role inventory into its type. Raw config and
+options maps remain presence-dependent sanitized ConfigProjection values;
+source attributes and device metadata retain the bounded string/null
+projections, and the 21-field snapshot retains the sanitized
+SnapshotProjection contract from stage 1. Their fixed/allowlisted key sets
+are pinned by tests, not inferred from arbitrary attributes.
+
+The root builder still creates one SourceAliases object across entry data
+and options, builds all source diagnostics in the existing order, awaits
+one storage read, and only then reads the config/runtime/detector sections.
+Section extraction adds no await, mutation, extra store access or caching
+of live detector values; it preserves the original evaluation order,
+including time-dependent property reads. Exporters share the same builder;
+device metadata is appended after the common payload. Both continue to
+return plain dict objects.
+
+Effective thresholds, rolling medians and energy/power/current readings
+retain numeric values or null. Count and configuration timing fields are
+integers; elapsed durations, confidence and coverage retain their existing
+floating-point values. Activity and freshness flags are booleans, with null
+allowed where a current, door or vibration observation is absent or current
+corroboration is not evaluable. State/gate/confirmation codes are existing
+strings, with null for absent path or gate context. Timestamps remain ISO
+strings or null. Source state strings are deliberately different from
+normalized runtime readings. Both finish confirmation names are preserved
+even where their current values coincide. See the field declarations for
+per-field nullability.
+
+The independent wire-key inventory in test_diagnostics.py pins the order
+and membership of all fixed nested sections, including source roles,
+source fields and storage snapshot fields, without deriving the inventory
+from the declared types. It also checks the typed key inventory and device
+export parity with a controlled live duration. Separate tests pin alias
+allocation across multiple reserved identifiers and fallback domains.
+Full idle/active/recovered report value/type contracts are completed in
+stage 3; independent base/HEAD differential verification remains a review
+gate for stage 2.
+
 ## Staging and acceptance
 
 1. Type the existing privacy projections and resolve seven advisory mypy
@@ -95,3 +165,17 @@ in public tests or issues.
 Baseline #669: 548 tests on minimum Core, line 2104/2165 (97.18%),
 branch 527/592 (89.02%), advisory mypy 14 in four files. Stage 1 targets
 removing only seven diagnostic_privacy.py diagnostics; #57 retains seven.
+
+Stage 1 accepted: [PR #62](https://github.com/undel-gh/HA-Laundry-Monitor/pull/62),
+reviewed HEAD `e0118d6a99ebe3337571faf0f1b981d85b0aa032`, merged
+`97d5e25368fdafb054fe79cc81cd4d5ea9491ee1`, reviewed/merged tree
+`bc36caa060589305b1d42d86cbca05bb3d6d79e8`.
+[Validate #671](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48583957627)
+and [post-merge #672](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/48591062584)
+7/7 SUCCESS. Minimum Core: 571 passed, line 2111/2168 (97.37%), branch
+530/592 (89.53%), advisory mypy 7 in three files (all #57). Independent
+reviewers reported unchanged projection behavior; the [archived differential
+report](https://github.com/undel-gh/HA-Laundry-Monitor/pull/62#issuecomment-7592479816)
+records 12,126 scenario runs with no observed differences (reviewer evidence,
+not an author rerun). Stage 2 targets four more characterization cases,
+unchanged original payload and no new mypy diagnostics.
