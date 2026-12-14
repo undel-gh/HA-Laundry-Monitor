@@ -197,9 +197,9 @@ and [actual-main #683](https://github.com/undel-gh/HA-Laundry-Monitor/actions/ru
 [Archived reviewer report](https://github.com/undel-gh/HA-Laundry-Monitor/pull/65#issuecomment-7697542141)
 and [independent GitHub review](https://github.com/undel-gh/HA-Laundry-Monitor/pull/65#pullrequestreview-6329810540)
 reproduced the exact counts in the baseline table. CI asserts the counts;
-successful print output is captured. The independent doubled-save
-negative control detected six submissions instead of three and 128
-Store calls instead of 64. Reviewer experiments are attributed results,
+pytest captures successful print output without showing it in passing CI
+logs. The archived reviewer's doubled-save negative control detected six
+submissions instead of three and 128 Store calls instead of 64. Reviewer experiments are attributed results,
 not author reruns or committed mutation harnesses.
 
 This establishes task backlog under a controlled blocked writer, not a
@@ -241,7 +241,14 @@ shutdown tests** and do not exercise Core's timeout/cancellation stages,
 STOP listener ordering or power loss. Mixed checkpoints use a synthetic
 detector clock and explicit accepted transitions; they are not a field
 cycle replay or a measurement of real burst frequency. The test gate
-retains references to tasks, not a memory measurement.
+retains references to tasks, not a memory measurement. The supported HA
+pytest storage fixtures substitute the write backend (minimum/legacy
+patch Store._async_write_data; current patches the file I/O layer).
+Counts and readback therefore characterize Store protocol and fixture
+storage, not physical filesystem I/O. Each WriteGate patch is scoped
+within its test body through the final drain and assertions, and restored
+before the HA storage fixture teardown. This avoids restoring a detached
+autospec mock to the Store class in the legacy fixtures.
 
 ### Provisional design disposition
 

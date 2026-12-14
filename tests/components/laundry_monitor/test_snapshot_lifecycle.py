@@ -43,7 +43,11 @@ from ._ha_compat import MockConfigEntry
 
 
 class WriteGate:
-    """Observe dispatches and retain the first real Store write lock."""
+    """Observe dispatches and retain the first real Store write lock.
+
+    Callers must pass a scoped monkeypatch context and drain tasks before
+    exiting it, so HA storage fixtures can restore their own patches.
+    """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, store: LaundryStateStore):
         self.target = store._store
@@ -142,66 +146,67 @@ async def test_baseline_concurrent_entries_lifecycle(
     runtime = a.runtime_data
     store = runtime.state_store
     assert b.runtime_data.state_store is store
-    gate = WriteGate(monkeypatch, store)
-    lifecycle = None
-    try:
-        _edge(hass, "pressure_a")
-        await asyncio.wait_for(gate.first.wait(), timeout=10)
-        _edge(hass, "pressure_b")
-        await gate.wait_for_submissions(2)
-        _edge(hass, "pressure_a")
-        await gate.wait_for_submissions(3)
-        runtime.async_mark_unloaded()
-        await gate.wait_for_submissions(4)
-        assert len(gate.writes) == 1
-        assert len(gate.tasks) == 4
-        assert all(not task.done() for task in gate.tasks)
-        # Graceful reload/removal must first pass the final unload save.
-        if operation == "reload":
-            lifecycle = asyncio.create_task(
-                hass.config_entries.async_reload(a.entry_id)
-            )
-        else:
-            lifecycle = asyncio.create_task(
-                hass.config_entries.async_remove(a.entry_id)
-            )
-        await gate.wait_for_submissions(5)
-        assert not lifecycle.done()
-        assert len(gate.writes) == 1
-        final = deepcopy(gate.submissions[-1])
-        assert final[a.entry_id]["laundry_present"] is False
-        assert len(final[a.entry_id]["spin_evidence_timestamps"]) == 2
-        assert len(final[b.entry_id]["spin_evidence_timestamps"]) == 1
-    finally:
-        gate.release.set()
-        if lifecycle is not None:
-            await asyncio.wait_for(lifecycle, timeout=10)
-        await hass.async_block_till_done()
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        lifecycle = None
+        try:
+            _edge(hass, "pressure_a")
+            await asyncio.wait_for(gate.first.wait(), timeout=10)
+            _edge(hass, "pressure_b")
+            await gate.wait_for_submissions(2)
+            _edge(hass, "pressure_a")
+            await gate.wait_for_submissions(3)
+            runtime.async_mark_unloaded()
+            await gate.wait_for_submissions(4)
+            assert len(gate.writes) == 1
+            assert len(gate.tasks) == 4
+            assert all(not task.done() for task in gate.tasks)
+            # Graceful reload/removal must first pass the final unload save.
+            if operation == "reload":
+                lifecycle = asyncio.create_task(
+                    hass.config_entries.async_reload(a.entry_id)
+                )
+            else:
+                lifecycle = asyncio.create_task(
+                    hass.config_entries.async_remove(a.entry_id)
+                )
+            await gate.wait_for_submissions(5)
+            assert not lifecycle.done()
+            assert len(gate.writes) == 1
+            final = deepcopy(gate.submissions[-1])
+            assert final[a.entry_id]["laundry_present"] is False
+            assert len(final[a.entry_id]["spin_evidence_timestamps"]) == 2
+            assert len(final[b.entry_id]["spin_evidence_timestamps"]) == 1
+        finally:
+            gate.release.set()
+            if lifecycle is not None:
+                await asyncio.wait_for(lifecycle, timeout=10)
+            await hass.async_block_till_done()
 
-    assert all(task.done() for task in gate.tasks)
-    assert gate.writes[:2] == [gate.submissions[0], final]
-    payload = await _readback(hass)
-    assert payload[b.entry_id] == final[b.entry_id]
-    assert runtime._remove_source_listener is None
-    assert runtime._remove_source_report_listener is None
-    if operation == "reload":
-        assert a.runtime_data is not runtime
-        assert a.runtime_data.cycle_state is LaundryCycleState.RUNNING
-        assert a.runtime_data.laundry_present is False
-        assert a.runtime_data.final_spin_evidence_count == 2
-        assert payload[a.entry_id] == final[a.entry_id]
-        assert len(gate.submissions) == 5
-        assert len(gate.writes) == 2
-    else:
-        assert hass.config_entries.async_get_entry(a.entry_id) is None
-        assert a.entry_id not in payload
-        assert len(gate.submissions) == 6
-        assert len(gate.writes) == 3
-        # A source report after removal cannot recreate the old snapshot.
-        _edge(hass, "pressure_a")
-        await hass.async_block_till_done()
-        assert len(gate.submissions) == 6
-        assert a.entry_id not in await _readback(hass)
+        assert all(task.done() for task in gate.tasks)
+        assert gate.writes[:2] == [gate.submissions[0], final]
+        payload = await _readback(hass)
+        assert payload[b.entry_id] == final[b.entry_id]
+        assert runtime._remove_source_listener is None
+        assert runtime._remove_source_report_listener is None
+        if operation == "reload":
+            assert a.runtime_data is not runtime
+            assert a.runtime_data.cycle_state is LaundryCycleState.RUNNING
+            assert a.runtime_data.laundry_present is False
+            assert a.runtime_data.final_spin_evidence_count == 2
+            assert payload[a.entry_id] == final[a.entry_id]
+            assert len(gate.submissions) == 5
+            assert len(gate.writes) == 2
+        else:
+            assert hass.config_entries.async_get_entry(a.entry_id) is None
+            assert a.entry_id not in payload
+            assert len(gate.submissions) == 6
+            assert len(gate.writes) == 3
+            # A source report after removal cannot recreate the old snapshot.
+            _edge(hass, "pressure_a")
+            await hass.async_block_till_done()
+            assert len(gate.submissions) == 6
+            assert a.entry_id not in await _readback(hass)
 
 
 def _snapshot() -> RuntimeSnapshot:
@@ -224,36 +229,37 @@ async def test_baseline_cancelled_waiter_retains_pending_data(
     first = _snapshot()
     latest = replace(first, laundry_present=False)
     await store.async_load()
-    gate = WriteGate(monkeypatch, store)
-    task = asyncio.create_task(store.async_save("a", first))
-    waiter = None
-    try:
-        await asyncio.wait_for(gate.first.wait(), timeout=10)
-        waiter = asyncio.create_task(store.async_save("a", latest))
-        await gate.wait_for_submissions(2)
-        waiter.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await waiter
-        assert await store.async_get("a") == latest
-        assert len(gate.writes) == 1
-    finally:
-        gate.release.set()
-        await asyncio.wait_for(task, timeout=10)
-        if waiter is not None and not waiter.done():
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        task = asyncio.create_task(store.async_save("a", first))
+        waiter = None
+        try:
+            await asyncio.wait_for(gate.first.wait(), timeout=10)
+            waiter = asyncio.create_task(store.async_save("a", latest))
+            await gate.wait_for_submissions(2)
             waiter.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await waiter
+            assert await store.async_get("a") == latest
+            assert len(gate.writes) == 1
+        finally:
+            gate.release.set()
+            await asyncio.wait_for(task, timeout=10)
+            if waiter is not None and not waiter.done():
+                waiter.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiter
 
-    # No remaining waiter exists to dispatch that pending envelope.
-    assert len(gate.writes) == 1
-    assert (await _readback(hass))["a"] == first.as_storage_dict()
-    # A subsequent save of another entry carries the shared latest mapping.
-    await store.async_save("b", first)
-    assert len(gate.writes) == 2
-    assert await _readback(hass) == {
-        "a": latest.as_storage_dict(),
-        "b": first.as_storage_dict(),
-    }
+        # No remaining waiter exists to dispatch that pending envelope.
+        assert len(gate.writes) == 1
+        assert (await _readback(hass))["a"] == first.as_storage_dict()
+        # A subsequent save of another entry carries the shared latest mapping.
+        await store.async_save("b", first)
+        assert len(gate.writes) == 2
+        assert await _readback(hass) == {
+            "a": latest.as_storage_dict(),
+            "b": first.as_storage_dict(),
+        }
 
 
 async def test_baseline_write_error_and_next_checkpoint(
@@ -298,37 +304,38 @@ async def test_baseline_stopping_final_write(
     first = _snapshot()
     latest = replace(first, laundry_present=False)
     await store.async_save("a", first)
-    gate = WriteGate(monkeypatch, store)
-    if not in_flight:
-        gate.release.set()
-    previous = hass.state
-    task = None
-    try:
-        if in_flight:
-            task = asyncio.create_task(store.async_save("a", first))
-            await asyncio.wait_for(gate.first.wait(), timeout=10)
-        hass.set_state(CoreState.stopping)
-        await store.async_save("a", latest)
-        await store.async_save("b", first)
-        assert len(gate.writes) == int(in_flight)
-        assert await store.async_get("a") == latest
-        hass.set_state(CoreState.final_write)
-        hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
-        await asyncio.sleep(0)
-        if in_flight:
-            assert len(gate.writes) == 1
-            assert not task.done()
-    finally:
-        gate.release.set()
-        if task is not None:
-            await asyncio.wait_for(task, timeout=10)
-        await hass.async_block_till_done()
-        hass.set_state(previous)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        if not in_flight:
+            gate.release.set()
+        previous = hass.state
+        task = None
+        try:
+            if in_flight:
+                task = asyncio.create_task(store.async_save("a", first))
+                await asyncio.wait_for(gate.first.wait(), timeout=10)
+            hass.set_state(CoreState.stopping)
+            await store.async_save("a", latest)
+            await store.async_save("b", first)
+            assert len(gate.writes) == int(in_flight)
+            assert await store.async_get("a") == latest
+            hass.set_state(CoreState.final_write)
+            hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+            await asyncio.sleep(0)
+            if in_flight:
+                assert len(gate.writes) == 1
+                assert not task.done()
+        finally:
+            gate.release.set()
+            if task is not None:
+                await asyncio.wait_for(task, timeout=10)
+            await hass.async_block_till_done()
+            hass.set_state(previous)
 
-    expected = {"a": latest.as_storage_dict(), "b": first.as_storage_dict()}
-    assert len(gate.writes) == 1 + int(in_flight)
-    assert gate.writes[-1] == expected
-    assert await _readback(hass) == expected
+        expected = {"a": latest.as_storage_dict(), "b": first.as_storage_dict()}
+        assert len(gate.writes) == 1 + int(in_flight)
+        assert gate.writes[-1] == expected
+        assert await _readback(hass) == expected
 
 
 async def test_baseline_mixed_checkpoints(
@@ -339,43 +346,44 @@ async def test_baseline_mixed_checkpoints(
     """Count heating, vibration and transition checkpoints with real state reports."""
     entry = await _entry(hass, "mixed", heating=True)
     runtime = entry.runtime_data
-    gate = WriteGate(monkeypatch, runtime.state_store)
-    gate.release.set()
-    # Keep a monotonic synthetic detector clock throughout the short sequence.
-    # No wall-clock wait or change to the actual persistence mechanism.
-    now = dt_util.utcnow()
-    with monkeypatch.context() as clock:
-        clock.setattr(dt_util, "utcnow", lambda: now)
-        hass.states.async_set("sensor.mixed_power", "1200")
-        await hass.async_block_till_done()
-        assert gate.submissions == []
-        assert runtime.heating_detector._last_power_update_at == now
-        now += timedelta(seconds=1)
-        runtime._async_cycle_statistics_tick(now)
-        await hass.async_block_till_done()
-        assert len(gate.submissions) == 1
-        saved = gate.submissions[0][entry.entry_id]
-        assert saved["heating_detected"] is True
-        assert saved["heating_detected_at"] == now.isoformat()
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, runtime.state_store)
+        gate.release.set()
+        # Keep a monotonic synthetic detector clock throughout the short sequence.
+        # No wall-clock wait or change to the actual persistence mechanism.
+        now = dt_util.utcnow()
+        with monkeypatch.context() as clock:
+            clock.setattr(dt_util, "utcnow", lambda: now)
+            hass.states.async_set("sensor.mixed_power", "1200")
+            await hass.async_block_till_done()
+            assert gate.submissions == []
+            assert runtime.heating_detector._last_power_update_at == now
+            now += timedelta(seconds=1)
+            runtime._async_cycle_statistics_tick(now)
+            await hass.async_block_till_done()
+            assert len(gate.submissions) == 1
+            saved = gate.submissions[0][entry.entry_id]
+            assert saved["heating_detected"] is True
+            assert saved["heating_detected_at"] == now.isoformat()
 
-        hass.states.async_set("sensor.mixed_power", "45")
-        await hass.async_block_till_done()
-        assert len(gate.submissions) == 1
-        _edge(hass, "mixed")
-        await hass.async_block_till_done()
-        assert len(gate.submissions) == 2
-        assert runtime.async_set_cycle_state(
-            LaundryCycleState.FINAL_SPIN, "test_final_spin"
-        )
-        await hass.async_block_till_done()
-        assert len(gate.submissions) == 3
-        assert runtime.async_set_cycle_state(
-            LaundryCycleState.FINISHED, "test_finished"
-        )
-        await hass.async_block_till_done()
-        assert len(gate.submissions) == 4
-        runtime.async_mark_unloaded()
-        await hass.async_block_till_done()
-    assert len(gate.submissions) == len(gate.writes) == 5
-    assert gate.submissions == gate.writes
-    assert (await _readback(hass))[entry.entry_id]["cycle_state"] == "idle"
+            hass.states.async_set("sensor.mixed_power", "45")
+            await hass.async_block_till_done()
+            assert len(gate.submissions) == 1
+            _edge(hass, "mixed")
+            await hass.async_block_till_done()
+            assert len(gate.submissions) == 2
+            assert runtime.async_set_cycle_state(
+                LaundryCycleState.FINAL_SPIN, "test_final_spin"
+            )
+            await hass.async_block_till_done()
+            assert len(gate.submissions) == 3
+            assert runtime.async_set_cycle_state(
+                LaundryCycleState.FINISHED, "test_finished"
+            )
+            await hass.async_block_till_done()
+            assert len(gate.submissions) == 4
+            runtime.async_mark_unloaded()
+            await hass.async_block_till_done()
+        assert len(gate.submissions) == len(gate.writes) == 5
+        assert gate.submissions == gate.writes
+        assert (await _readback(hass))[entry.entry_id]["cycle_state"] == "idle"
