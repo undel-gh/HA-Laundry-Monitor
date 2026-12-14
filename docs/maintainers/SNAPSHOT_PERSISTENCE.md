@@ -1220,3 +1220,46 @@ power-loss or physical-media durability proof. No issue closure or
 1.0.0/release signoff before exact-head 8/8 CI, two independent final
 reviews, maintainer merge and actual-main CI. #44, #57, #45 and #34
 remain separate.
+
+### Stage 4c review correction — direct writer creation evidence
+
+Initial [Validate #704](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49354193446)
+at `bd16a9477c31007b0d4882ea8f87568e1fbd9b59` was 7/8: all four
+Core suites and aggregate Tests, HACS and Hassfest passed, but the
+required Ruff format check failed; the subsequent documentation steps
+were skipped. Both independent reports reproduced 643 tests on
+minimum/current, and the GitHub reviewer reproduced all four suites.
+Both independently repeated the historical pressure comparison at the
+common minimum pin; counts agree with the table above. Coverage is
+unchanged from #703 (2279/2328 lines, 582/634 branches), and no new
+advisory findings were reported. These reviewer results are attributed,
+not author reruns or acceptance of the failed exact-head run.
+
+Review 1 additionally found a measurement blind spot: the Store-calling
+task sets do not count a writer created but finishing without a Store
+call. Its disposable negative control created a writer per revision;
+initial same-turn and both STOP-created tests still passed. That is
+an evidence defect, not an observed production writer defect. Add a
+scoped synchronous wrapper of the target store's _async_write_pending
+coroutine factory, which increments at construction, before execution
+or cancellation, then returns the original coroutine unchanged. The
+existing production call passes that coroutine to async_create_task.
+Keep the independent Store-calling task, submission, backend, payload
+and completion checks. Idle observes zero creations during reports and
+one during STOP, including repeated STOP; 64 same-turn publications
+observe one creation before yielding and still one after drain; each
+of the six multi-entry STOP cases observes zero/one creations before
+STOP (STOP-created/pre-existing writer respectively) and exactly one
+across the entire measured interval, including late calls. This counts
+factory invocations, not just writers reaching Store.async_save; no
+async wrapper, new scheduling seam or modification to production.
+The reviewer negative control should now fail on the creation count;
+its corrected reproduction is pending review, not claimed executed.
+
+Resolve the three formatter hunks in the same correction without
+changing the shutdown assertions, apart from strengthening writer
+creation evidence; add a comment to the timeout stale-file assertion.
+No test cases added or removed, expected 643 per Core. Fresh exact-HEAD
+CI 8/8 and renewed independent reviews remain required; #704 is not
+final acceptance evidence. No changes to production, requirements,
+workflow, schema, release or the accepted failure policy.

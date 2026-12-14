@@ -1638,6 +1638,25 @@ async def test_orphan_last_entry_handled_failure_then_reactivation(
     assert set(await _readback(hass)) == {active.entry_id}
 
 
+class WriterCreationProbe:
+    """Count writer coroutine creation independently of Store-calling tasks."""
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, store: LaundryStateStore
+    ) -> None:
+        self.created = 0
+        original = LaundryStateStore._async_write_pending
+
+        def create(instance):
+            # A synchronous wrapper observes construction, before HA creates
+            # the task or the coroutine can execute (or be cancelled).
+            if instance is store:
+                self.created += 1
+            return original(instance)
+
+        monkeypatch.setattr(LaundryStateStore, "_async_write_pending", create)
+
+
 async def test_final_idle_reports_and_stop_checkpoint(
     hass: HomeAssistant,
     enable_custom_integrations: None,
@@ -1664,6 +1683,7 @@ async def test_final_idle_reports_and_stop_checkpoint(
     assert runtime.cycle_state is LaundryCycleState.IDLE
     revision = store._revision
     with monkeypatch.context() as probe:
+        creations = WriterCreationProbe(probe, store)
         gate = WriteGate(probe, store)
         gate.release.set()
         for index in range(120):
@@ -1674,6 +1694,7 @@ async def test_final_idle_reports_and_stop_checkpoint(
         assert store._revision == revision
         assert gate.requests == gate.submissions == gate.writes == []
         assert not gate.tasks
+        assert creations.created == 0
 
         await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
         assert hass.state is CoreState.stopped
@@ -1683,6 +1704,7 @@ async def test_final_idle_reports_and_stop_checkpoint(
         assert runtime._remove_stop_listener is None
         assert runtime._stop_revision == revision + 1
         assert store._submitted_revision == revision + 1
+        assert creations.created == 1
         assert len(gate.requests) == len(gate.tasks) == 1
         assert len(gate.submissions) == len(gate.writes) == 1
         assert all(task.done() for task in gate.tasks)
@@ -1695,6 +1717,7 @@ async def test_final_idle_reports_and_stop_checkpoint(
         await runtime.async_stop()
         runtime._schedule_snapshot_save()
         assert store._revision == revision + 1
+        assert creations.created == 1
         assert len(gate.submissions) == 1
 
 
@@ -1708,6 +1731,7 @@ async def test_final_same_turn_64_checkpoints(
     first = _snapshot()
     expected = {}
     with monkeypatch.context() as probe:
+        creations = WriterCreationProbe(probe, store)
         gate = WriteGate(probe, store)
         gate.release.set()
         for index in range(64):
@@ -1719,9 +1743,11 @@ async def test_final_same_turn_64_checkpoints(
         assert len(gate.requests) == 64
         assert gate.submissions == gate.writes == []
         assert store._data == expected
+        created_before_yield = creations.created
         await asyncio.wait_for(store.async_wait_for_revision(revision), timeout=10)
         await hass.async_block_till_done()
         assert store._submitted_revision == revision
+        assert created_before_yield == creations.created == 1
         assert len(gate.tasks) == 1
         assert all(task.done() for task in gate.tasks)
         assert gate.submissions == gate.writes == [expected]
@@ -1783,12 +1809,11 @@ async def test_final_multi_entry_core_stop(
         rb.async_mark_unloaded()
         await hass.async_block_till_done()
     with monkeypatch.context() as probe:
+        creations = WriterCreationProbe(probe, store)
         gate = ExecutorWriteGate(
             probe, store, tmp_path / "multi-entry.json", native=native
         )
-        probe.setattr(
-            ha_core, "STOP_STAGE_SHUTDOWN_TIMEOUT", 0.2 if timeout else 2
-        )
+        probe.setattr(ha_core, "STOP_STAGE_SHUTDOWN_TIMEOUT", 0.2 if timeout else 2)
         probe.setattr(
             ha_core, "FINAL_WRITE_STAGE_SHUTDOWN_TIMEOUT", 0.2 if timeout else 2
         )
@@ -1835,6 +1860,7 @@ async def test_final_multi_entry_core_stop(
                 assert writer in hass._tasks
             else:
                 assert store._writer is not None and store._writer.done()
+            created_before_stop = creations.created
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop)
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, on_final_write)
             await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
@@ -1863,6 +1889,8 @@ async def test_final_multi_entry_core_stop(
             assert latest[b.entry_id]["laundry_present"] is False
             writer = store._writer
             assert writer is not None and writer.done()
+            assert created_before_stop == (0 if stop_created else 1)
+            assert creations.created == 1
             assert len(tasks) == 1
             assert all(task.done() for task in tasks)
             if timeout:
@@ -1882,9 +1910,8 @@ async def test_final_multi_entry_core_stop(
                 assert not store._writer_cancelled
                 assert store._submitted_revision == store._revision
                 assert gate.finished.is_set()
-                assert len(submissions) == len(gate.submissions) == (
-                    1 if stop_created else 2
-                )
+                expected_submissions = 1 if stop_created else 2
+                assert len(submissions) == len(gate.submissions) == expected_submissions
                 assert gate.background == (
                     [True] if stop_created else [False, True]
                 )
@@ -1897,6 +1924,7 @@ async def test_final_multi_entry_core_stop(
             ra._schedule_snapshot_save()
             rb._schedule_snapshot_save()
             assert store._revision == revision
+            assert creations.created == 1
         finally:
             await gate.drain()
             if stop_tasks:
@@ -1906,12 +1934,13 @@ async def test_final_multi_entry_core_stop(
         assert await gate.read() == gate.submissions[-1]
         assert gate.submissions[-1][retained.entry_id] == retained_raw
         if timeout:
+            # The failed final revision is newer than the late worker's file.
             assert gate.submissions[-1][b.entry_id]["laundry_present"] is True
             assert store._data[b.entry_id]["laundry_present"] is False
 
     assert ("Timed out waiting for integrations to stop" in caplog.text) is timeout
     assert ("Timed out waiting for final writes to complete" in caplog.text) is timeout
-    assert (
-        caplog.text.count("Runtime snapshot final checkpoint failed during shutdown")
-        == (2 if timeout else 0)
+    stop_errors = caplog.text.count(
+        "Runtime snapshot final checkpoint failed during shutdown"
     )
+    assert stop_errors == (2 if timeout else 0)
