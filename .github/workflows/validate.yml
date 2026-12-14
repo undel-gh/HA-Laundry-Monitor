@@ -107,6 +107,7 @@ jobs:
   core_tests:
     # Keep minimum and current as stable required-check names. A third job
     # verifies the last Core version supported by the legacy fixture package.
+    # The previous official pin is retained for Stage 4b.3 comparisons.
     # Never install old and official pytest plugins in the same environment.
     name: Tests (${{ matrix.check_name }})
     runs-on: ubuntu-latest
@@ -124,10 +125,15 @@ jobs:
             fixture_dist: "pytest-homeassistant-custom-component"
             fixture: "0.13.375"
             requirements: requirements_test_legacy.txt
-          - check_name: current
+          - check_name: previous
             ha_core: "2026.11.1"
             fixture_dist: "pytest-homeassistant"
             fixture: "2026.11.1"
+            requirements: requirements_test_previous.txt
+          - check_name: current
+            ha_core: "2026.12.2"
+            fixture_dist: "pytest-homeassistant"
+            fixture: "2026.12.2"
             requirements: requirements_test.txt
 
     steps:
@@ -246,7 +252,7 @@ jobs:
     if: always()
 
     steps:
-      - name: Require all three Core environments to pass
+      - name: Require all Core environments to pass
         env:
           CORE_TESTS_RESULT: ${{ needs.core_tests.result }}
         run: |

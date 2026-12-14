@@ -372,14 +372,15 @@ ruff check custom_components tests scripts --select E,W,F
 python -m pytest
 ```
 
-The **full regression suite** runs against three pinned Home Assistant Core
+The **full regression suite** runs against four pinned Home Assistant Core
 environments on Python 3.14:
 
 | Check | Core | Pytest fixture package | Requirements |
 | --- | --- | --- | --- |
 | `Tests (minimum)` | 2026.6.0 | `pytest-homeassistant-custom-component==0.13.336` | `requirements_test_min.txt` |
 | `Tests (legacy)` | 2026.10.4 | `pytest-homeassistant-custom-component==0.13.375` | `requirements_test_legacy.txt` |
-| `Tests (current)` | 2026.11.1 | `pytest-homeassistant==2026.11.1` (official package) | `requirements_test.txt` |
+| `Tests (previous)` | 2026.11.1 | `pytest-homeassistant==2026.11.1` (official package) | `requirements_test_previous.txt` |
+| `Tests (current)` | 2026.12.2 | `pytest-homeassistant==2026.12.2` (official package) | `requirements_test.txt` |
 
 Core 2026.11+ uses the official Home Assistant
 [`pytest-homeassistant`](https://github.com/home-assistant/core/blob/dev/packages/pytest-homeassistant/README.md)
@@ -400,15 +401,16 @@ python -m pip check
 python -m pytest -vv --tb=short
 ```
 
-To reproduce the minimum or legacy jobs, substitute
-`requirements_test_min.txt` or `requirements_test_legacy.txt`. All three
+To reproduce the other jobs, substitute `requirements_test_min.txt`,
+`requirements_test_legacy.txt` or `requirements_test_previous.txt`. All four
 jobs run the **full suite**, covering state reports, unit conversion,
 metadata, configuration, diagnostics, persistence, and detection.
 
 The names `Tests (minimum)` and `Tests (current)` remain stable when
 Core targets advance; `Tests (legacy)` guards the last supported legacy
-fixture version. The aggregate required `Tests` gate succeeds only when
-**all three** pass. Checks run on PRs (including docs-only PRs), pushes to
+fixture version; `Tests (previous)` preserves the prior official baseline
+for the persistence comparison. The aggregate required `Tests` gate succeeds
+only when **all four** pass. Checks run on PRs (including docs-only PRs), pushes to
 `main` and scheduled validation alongside Ruff, Hassfest and HACS.
 
 **Upgrade cadence:** at least monthly after a Home Assistant stable
@@ -808,14 +810,15 @@ ruff check custom_components tests scripts --select E,W,F
 python -m pytest
 ```
 
-**Полный набор регрессионных тестов** запускается в трёх отдельных
+**Полный набор регрессионных тестов** запускается в четырёх отдельных
 окружениях Home Assistant Core на Python 3.14:
 
 | Проверка | Core | Пакет фикстур | Файл зависимостей |
 | --- | --- | --- | --- |
 | `Tests (minimum)` | 2026.6.0 | `pytest-homeassistant-custom-component==0.13.336` | `requirements_test_min.txt` |
 | `Tests (legacy)` | 2026.10.4 | `pytest-homeassistant-custom-component==0.13.375` | `requirements_test_legacy.txt` |
-| `Tests (current)` | 2026.11.1 | Официальный `pytest-homeassistant==2026.11.1` | `requirements_test.txt` |
+| `Tests (previous)` | 2026.11.1 | Официальный `pytest-homeassistant==2026.11.1` | `requirements_test_previous.txt` |
+| `Tests (current)` | 2026.12.2 | Официальный `pytest-homeassistant==2026.12.2` | `requirements_test.txt` |
 
 Начиная с Core 2026.11 используется официальный пакет
 [`pytest-homeassistant`](https://github.com/home-assistant/core/blob/dev/packages/pytest-homeassistant/README.md).
@@ -837,16 +840,17 @@ python -m pip check
 python -m pytest -vv --tb=short
 ```
 
-Для минимальной или прежней версии Core используйте соответственно
-`requirements_test_min.txt` или `requirements_test_legacy.txt`.
-Во **всех трёх окружениях** запускаются все тесты: state reports,
+Для остальных версий Core используйте `requirements_test_min.txt`,
+`requirements_test_legacy.txt` или `requirements_test_previous.txt`.
+Во **всех четырёх окружениях** запускаются все тесты: state reports,
 конвертация единиц, метаданные, конфигурация, диагностика, восстановление
 состояния и детекторы.
 
 Постоянные имена `Tests (minimum)` и `Tests (current)` сохраняются при
 смене версий Core. `Tests (legacy)` проверяет последний Core со старым
-пакетом фикстур. Итоговый обязательный статус `Tests` проходит только
-при успехе **всех трёх**. Задачи запускаются для PR (включая изменения
+пакетом фикстур; `Tests (previous)` сохраняет прежний официальный baseline
+для сравнения persistence. Итоговый обязательный статус `Tests` проходит
+только при успехе **всех четырёх**. Задачи запускаются для PR (включая изменения
 только документации), при push в `main` и по расписанию, вместе с Ruff,
 Hassfest и HACS.
 
