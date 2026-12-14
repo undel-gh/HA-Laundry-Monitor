@@ -1912,9 +1912,7 @@ async def test_final_multi_entry_core_stop(
                 assert gate.finished.is_set()
                 expected_submissions = 1 if stop_created else 2
                 assert len(submissions) == len(gate.submissions) == expected_submissions
-                assert gate.background == (
-                    [True] if stop_created else [False, True]
-                )
+                assert gate.background == ([True] if stop_created else [False, True])
                 assert gate.dispatch_states[-1] is CoreState.final_write
                 assert await gate.read() == latest
                 for runtime in (ra, rb):
