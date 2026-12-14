@@ -4,7 +4,6 @@ import asyncio
 from typing import get_type_hints
 
 import pytest
-
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
