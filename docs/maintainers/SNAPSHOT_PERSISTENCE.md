@@ -429,3 +429,117 @@ No promise of improved physical disk write count or wall-clock
 performance. No issue completion or release signoff; Stage 4 must
 record comparative evidence, scrutinize shutdown timeouts, error and
 cancellation trade-offs and full recovery contracts before acceptance.
+
+
+## Stage 3 accepted implementation
+
+[PR #67](https://github.com/undel-gh/HA-Laundry-Monitor/pull/67) reviewed
+HEAD `2e5628bf1714ab9a3516d95221bb9de592a42e7b`, merged
+`b0ef0e784bd35e386dac5f09f7a169d960515975`, identical tree
+`5c7597f7092372e79f7f1322e31ccd25f95b48af`.
+[Validate #688](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49293026948)
+and [actual-main #689](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49299068022)
+7/7 SUCCESS. Minimum 599 passed, line 2231/2282 (97.77%), branch
+556/616 (90.26%), seven unchanged advisory mypy findings (#57).
+[Archived reviewer 1](https://github.com/undel-gh/HA-Laundry-Monitor/pull/67#issuecomment-7700631382)
+and [independent reviewer 2](https://github.com/undel-gh/HA-Laundry-Monitor/pull/67#pullrequestreview-6331497758)
+verified the exact candidate and reproduced the table's target counts.
+The maintainer accepted the failure-path trade-off for Stage 3 and
+merged; final persistence disposition remains open. Initial #687
+format-only failure is not acceptance evidence.
+
+The accepted 64-request workload reduces integration-owned tasks from
+64 to one and Store submissions from 64 to two, with two fixture
+dispatches before and after. The other workloads retain the expected
+counts in the Stage 3 table. Both reviewers checked the corrected tree;
+reviewer 1 also reports 48 revisions across four entries, multiple
+waiters and detected negative controls (single-iteration writer and
+missing late-load guard). Additional reviewer experiments are
+attributed, not author reruns or committed harnesses. The new code
+increases covered statements by 74 of 76 added and covered branches by
+22 of 24 added; uncovered statements 49 to 51 and branches 58 to 60.
+This is not a pure coverage increase.
+
+## Stage 4a — Lifecycle hardening and failure characterization
+
+This increment separates producer quiescence from permanent retirement.
+A successfully started runtime may be quiesced before async_stop:
+the first stop still captures and awaits a final revision, and concurrent
+or repeated stops share that revision. Retirement is explicit and
+prevents even a late async_stop from reinserting an entry removed
+from the shared mapping. The integration removal hook retires any
+retained runtime_data before deleting its mapping entry. Ordinary Core
+unload still captures a final checkpoint before unload callbacks run.
+A runtime that has not completed startup does not owe a final snapshot;
+quiescence before or during restore prevents subsequent subscription
+installation and avoids overwriting recovered data. These are lifecycle
+guards, not a change to the detector or snapshot recovery policy.
+
+Eight new test cases in the existing lifecycle suite exercise:
+
+| Case | Expected invariant |
+| --- | --- |
+| Schedule before Store load | Reject without revision, task or mapping change |
+| Absent-entry removal | Wait for existing dirty revision; no redundant revision/write |
+| Quiesce then concurrent/repeated stop | Exactly one final checkpoint and submission |
+| Quiesce before start | No startup subscriptions or final checkpoint; prior stored data intact |
+| Quiesce during pending restore | Same invariant after the restore await resumes |
+| Full Core removal after writer cancellation, last entry | Entry removed despite hook error; latest mapping no longer contains entry; fresh Store still reads old snapshot |
+| Same removal, another configured but unloaded entry | Orphan remains; unrelated entry payload unchanged |
+| Retire during in-flight final checkpoint | Removal wins; no late checkpoint resurrection |
+
+The retained-runtime removal regression also explicitly invokes a late
+async_stop. The new tests retain scoped class patches as in Stages 2–3.
+Expected assertions are pending exact-HEAD CI and review.
+
+### Removal and restart boundary
+
+All three supported Core versions delete the config entry from the
+collection before awaiting its remove hook, and catch/log ordinary
+exceptions from that hook. See exact tagged config_entries.py sources:
+[minimum](https://github.com/home-assistant/core/blob/836740c247b334d11df3058850878d061168dc57/homeassistant/config_entries.py),
+[legacy](https://github.com/home-assistant/core/blob/357cae5c598dfcd7a0ea7dc5b1facccd4ec6037b/homeassistant/config_entries.py),
+[current](https://github.com/home-assistant/core/blob/d8a0dc698c8946b44e455d904000db563cfbf1ba/homeassistant/config_entries.py).
+Consequently a failed removal barrier is not a transaction rollback of
+Core entry deletion. In the new probes, fail-closed also makes normal
+unload return failure; the expected Core removal result requires
+restart. The original stored snapshot can remain even when the
+config entry and latest in-memory mapping are gone. The fresh
+LaundryStateStore readback models loss of the singleton using fixture
+storage, not a complete Core process restart or disk durability.
+
+Do not automatically discard every payload lacking a currently loaded
+runtime: disabled, failed-setup or unloaded entries can still be valid
+owners. A cleanup policy must use the authoritative config-entry
+registry at a proven safe lifecycle boundary, not the set of loaded
+runtime objects. Last-entry removal is a special case: after restart
+there may be no integration setup at all, so cleanup on next setup
+cannot promise immediate removal of the orphan. Do not remove the
+entire shared file in a cancellation handler or start a competing
+writer while executor ordering is uncertain. Stage 4a deliberately
+characterizes the orphan without authorizing a new deletion policy.
+Stage 4b must evaluate safe cleanup on later healthy execution,
+last-entry behavior, recovery and whether an explicit residual risk
+is acceptable; any changed retention/deletion policy needs review.
+
+### Static-analysis and remaining gates
+
+The schedule-before-load and absent-entry branches are tested rather
+than removed to improve coverage. The no-STOP-listener quiesce path is
+also exercised. Expanded advisory TRY003 sites retain existing
+exception types/messages for this increment. TRY400 in the cancellation
+handler is intentionally left as a fixed error message rather than
+including an externally supplied cancellation payload/traceback.
+No blanket suppression or lint gate change. This is a logging
+disposition candidate, not an assertion that all unexpected exception
+logs are free of sensitive data. The per-runtime graceful STOP
+checkpoint (including idle entries) remains intentional; comparative
+idle/multiple-entry STOP evidence is still required.
+
+Stage 4a is not final Issue #39 acceptance. Stage 4b investigates actual
+Core shutdown timeout and interruption of executor I/O, failure/recovery
+and orphan-cleanup disposition. Stage 4c records the full comparative
+and final acceptance evidence after those results. Neither a fresh
+Store readback nor an awaited submission guarantees fsync, atomic
+crash recovery or persistence of dirty memory after restart.
+No additional persistence-loss window is approved by Stage 4a.
