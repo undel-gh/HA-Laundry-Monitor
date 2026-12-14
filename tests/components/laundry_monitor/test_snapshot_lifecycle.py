@@ -24,6 +24,7 @@ from homeassistant.const import (
     STATE_ON,
 )
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers import storage as ha_storage
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError, write_utf8_file
@@ -914,6 +915,7 @@ async def test_bounded_retire_while_stop_waits(
 
 # Capture native dispatch at collection, before function-scoped storage mocks.
 _NATIVE_STORE_WRITE = Store._async_write_data
+_NATIVE_FILE_IO = getattr(ha_storage, "_FileStoreIO", None)
 
 
 class ExecutorWriteGate:
@@ -1002,8 +1004,17 @@ class ExecutorWriteGate:
             # redirecting only the isolated output path and worker gate.
             monkeypatch.setattr(target, "path", str(path))
             if native_io is not None:
+                # The official fixture replaces _FileStoreIO with a subclass
+                # whose async_write only updates a dictionary. Restore the
+                # native dispatch on this object, not the global fixture.
+                assert _NATIVE_FILE_IO is not None
+                assert isinstance(native_io, _NATIVE_FILE_IO)
+                assert native_io._write.__func__ is _NATIVE_FILE_IO._write
                 monkeypatch.setattr(native_io, "path", str(path))
-            # Fixture subclasses can override the executor method. Patch
+                native_write = _NATIVE_FILE_IO.async_write.__get__(native_io)
+                monkeypatch.setattr(native_io, "async_write", native_write)
+                assert native_io.async_write is native_write
+            # Fixtures can override the executor method on the instance. Patch
             # the concrete instance, and preserve the original bound method
             # for unrelated jobs. Gated jobs use the real Core implementation.
             monkeypatch.setattr(hass, "async_add_executor_job", dispatch)

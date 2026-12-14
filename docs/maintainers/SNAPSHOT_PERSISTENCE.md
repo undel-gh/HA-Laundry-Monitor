@@ -927,6 +927,23 @@ removed assertions, altered timeout budgets or fallback to adapter
 mode. The failed run does not establish native corrective behavior
 or final acceptance; the corrected matrix must establish it.
 
+[Validate #699](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49334479119)
+confirmed the instance interception correction for minimum and legacy:
+628 passed on each, including all six native cases. Current still
+reported 622 passed and six native gate failures. The exact
+[official pytest-homeassistant 2026.11.1 mock_storage implementation](https://github.com/home-assistant/core/blob/d8a0dc698c8946b44e455d904000db563cfbf1ba/packages/pytest-homeassistant/pytest_homeassistant/common.py#L1502-L1556)
+replaces storage._FileStoreIO with MockStoreIO, whose async_write
+only decodes the serialized envelope into the fixture dictionary.
+Restoring Store._async_write_data alone therefore cannot exercise
+native executor dispatch on this pin. The second correction captures
+the original _FileStoreIO class before function-scoped patches,
+restores its bound async_write on the target I/O instance only,
+checks that its worker is the original _write, and retains the
+concrete hass executor observer and isolated file path. Other
+fixture stores and their mocks remain intact. No production code,
+timeout budgets or previous assertions change. Current native proof
+remains pending the new exact-HEAD run.
+
 The old eager failure scenario is intentionally replaced by a corrected
 normal-STOP scenario; historical failure evidence remains above and
 in the accepted research tree. No pre-dispatch yield seam is used
