@@ -307,3 +307,125 @@ ownership, real-world frequency and physical-media/Recorder profiling
 remain explicitly unverified at this stage. No additional loss window,
 implementation or final Issue #39 acceptance is granted by this design
 assessment alone.
+
+
+## Stage 2 accepted baseline
+
+[PR #66](https://github.com/undel-gh/HA-Laundry-Monitor/pull/66) corrected
+reviewed HEAD `b9b5e78d5ed7e5e783d54e5bff77e368e52657e7`, merged
+`ca6731d7986550ba4f1bc0c6d325dcf4439ffe68`, identical tree
+`9dac97c58ada295d9cf8306677303ba227d87104`.
+[Validate #685](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49286463979)
+and [actual-main #686](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49289830844)
+7/7 SUCCESS. Minimum 593 passed, line 2157/2206 (97.78%), branch
+534/592 (90.20%), seven unchanged advisory mypy findings (#57).
+[Corrected independent GitHub review](https://github.com/undel-gh/HA-Laundry-Monitor/pull/66#pullrequestreview-6330771335)
+reproduced 593 passed per Core and all seven new tests together.
+Maintainer confirmed both corrected reviews and merged; the first
+corrected review is maintainer-reported here. The original failed #684
+is not acceptance evidence.
+
+The stage-2 expected observations above were verified by the passing
+baseline assertions and review. Together with Stage 1 they justify
+bounding integration task pressure and taking explicit ownership of
+lifecycle barriers. They do not demonstrate physical disk wear or
+representative field burst frequency. The exact accepted before-version
+probes are preserved in [pressure baseline](https://github.com/undel-gh/HA-Laundry-Monitor/blob/ca6731d7986550ba4f1bc0c6d325dcf4439ffe68/tests/components/laundry_monitor/test_snapshot_pressure.py)
+and [lifecycle baseline](https://github.com/undel-gh/HA-Laundry-Monitor/blob/ca6731d7986550ba4f1bc0c6d325dcf4439ffe68/tests/components/laundry_monitor/test_snapshot_lifecycle.py).
+
+## Stage 3 — Bounded writer implementation candidate
+
+The shared LaundryStateStore owns one writer task. Runtime captures
+each snapshot synchronously as before and publishes the serialized
+entry mapping synchronously in async_schedule_save. The loaded mapping
+is authoritative for diagnostics, not a durability signal. Each request
+advances one global revision; no queue of checkpoint objects or
+per-checkpoint tasks is retained. The writer copies the outer mapping
+(entries are replaced, not mutated), submits it to the public
+Store.async_save, and advances its submitted revision only after the
+await returns. If the revision changed during I/O, it immediately
+submits the latest mapping in the same writer. No debounce or sleep is
+introduced. Concurrent late load completion cannot replace a mapping
+already published by another loader.
+
+A progress event is replaced and the previous event signalled at each
+submission/failure. A revision barrier waits for its own revision,
+not the entire potentially continuous writer loop. Cancelling a barrier
+does not cancel the writer. Explicit async_save and async_remove await
+their respective submission barriers; ordinary checkpoint requests do
+not allocate waiters. Removal is a revision of the shared mapping,
+not a separate competing write. A completed revision means HA Store
+accepted the submission protocol, including its STOP deferral and
+handled write errors; it is not an fsync or successful-disk-write receipt.
+
+Runtime async_quiesce cancels subscriptions/timers and stops checkpoint
+production. Unload captures a final checkpoint and awaits its revision;
+repeated stop waits for that same revision, not a second capture. The
+runtime registers a STOP listener to do this before HA FINAL_WRITE,
+including when Core does not unload entries. Entry unload cleanup also
+quiesces the runtime; the removal hook quiesces a retained runtime if
+a failed unload left runtime_data present. A stale callback from that
+runtime cannot reinsert the old entry. Normal reload constructs a new
+runtime. This adds an explicit graceful STOP checkpoint, including
+idle runtimes; such final work is intentional lifecycle work, not an
+optimization of STOP write count.
+
+### Failure and cancellation disposition
+
+- Expected WriteError/SerializationError handling remains owned by HA
+  Store. A logged/swallowed error may leave the latest mapping ahead
+  of persisted data. A later checkpoint resubmits that mapping.
+- Unexpected exceptions from Store stop the writer, keep the latest
+  revision dirty, log the failure and fail unsatisfied barriers.
+  A subsequent checkpoint may retry; there is no immediate retry loop.
+- The integration does not cancel its writer on unload or removal.
+  Direct external cancellation of the writer itself may interrupt the
+  await while executor I/O is still active; the candidate conservatively
+  disables further dispatch in this store instance, logs that a restart
+  is required, preserves in-memory latest data, and fails outstanding
+  barriers. It deliberately does not start competing I/O with unknown
+  ordering. This rare failure-path policy is a **candidate trade-off
+  requiring explicit acceptance**: dirty data can remain unsaved until
+  restart. It is not a guarantee of persistence under forced shutdown
+  or a measured additional crash-loss window. Direct cancellation
+  probes hold a fixture gate after dispatch, not an executing disk I/O.
+- No change to Store defaults, schema, detector decisions, entity
+  publication or Recorder cadence. Full Core timeout behavior, actual
+  executor interruption and physical-media durability remain separate
+  verification/disposition requirements.
+
+### Before/after verification targets
+
+The two existing pressure scenarios and seven lifecycle scenarios now
+exercise the candidate, rather than preserving assertions that require
+the inefficient baseline. Their baseline IDs and counts are recorded
+at the exact accepted commit above. The revised tests preserve the
+same workloads and relevant payload/evidence checks, with request,
+writer-task and Store-submission counts separated. Six additional cases
+cover unexpected error/retry, direct writer cancellation, target revision
+barrier independence, actual Core async_stop with an in-flight writer,
+retained runtime removal-hook quiescence, and late load completion.
+The actual Core shutdown test uses HA's full STOP/FINAL_WRITE/CLOSE
+sequence in the pytest fixture (not an OS process termination or
+physical disk benchmark). The retained runtime probe exercises the
+integration hook directly, not Core's full failed-platform-unload path.
+All class patches remain scoped within test bodies before fixture
+teardown.
+
+| Workload | Baseline requests / worker tasks / Store submissions / dispatches | Candidate target |
+| --- | --- | --- |
+| 240 non-concluding electrical reports | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| 3 drained rising edges | 3 / 3 / 3 / 3 | 3 / 3 / 3 / 3 |
+| 64 rising edges behind held writer lock | 64 / 64 / 64 / 2 | 64 / 1 / 2 / 2 |
+| Two entries and reload | 5 / see baseline / 5 / 2 | 5 / 1 / 2 / 2 |
+| Two entries and remove | 6 incl. removal / see baseline / 6 / 3 | 6 incl. removal / 2 / 3 / 3 |
+| Five drained mixed checkpoints | 5 / see baseline / 5 / 5 | 5 / 5 / 5 / 5 |
+
+Only the baseline numbers are accepted measurements. Candidate counts
+are assertions pending exact-HEAD supported CI, independent review and
+post-merge validation. A successful target run would reduce blocked-case
+integration task pressure without reducing the two backend dispatches.
+No promise of improved physical disk write count or wall-clock
+performance. No issue completion or release signoff; Stage 4 must
+record comparative evidence, scrutinize shutdown timeouts, error and
+cancellation trade-offs and full recovery contracts before acceptance.

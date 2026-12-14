@@ -1,4 +1,4 @@
-"""Measure baseline snapshot task pressure without changing save semantics.
+"""Measure bounded snapshot task pressure against the accepted baseline.
 
 The controlled gate holds the real HA Store write lock after its first
 write dispatch. Counts distinguish runtime scheduling, integration saves,
@@ -37,7 +37,7 @@ from ._ha_compat import MockConfigEntry
     [(3, False), (64, True)],
     ids=["representative-drained", "pathological-in-flight"],
 )
-async def test_baseline_snapshot_pressure(
+async def test_bounded_snapshot_pressure(
     hass: HomeAssistant,
     enable_custom_integrations: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -82,7 +82,7 @@ async def test_baseline_snapshot_pressure(
     all_started = asyncio.Event()
     release = asyncio.Event()
     original_schedule = LaundryMonitorRuntime._schedule_snapshot_save
-    original_save = LaundryStateStore.async_save
+    original_save = LaundryStateStore.async_schedule_save
     original_store_save = Store.async_save
     original_write = Store._async_write_data
 
@@ -92,30 +92,29 @@ async def test_baseline_snapshot_pressure(
             scheduled += 1
         original_schedule(self)
 
-    async def save(self, entry_id, snapshot):
-        nonlocal in_flight, peak_in_flight, peak_tasks
-        if self is not integration_store:
-            await original_save(self, entry_id, snapshot)
+    def save(self, entry_id, snapshot):
+        if self is integration_store:
+            submitted.append(snapshot.as_storage_dict())
+            if len(submitted) == edges:
+                all_started.set()
+        return original_save(self, entry_id, snapshot)
+
+    async def store_save(self, data):
+        nonlocal store_calls, in_flight, peak_in_flight, peak_tasks
+        if self is not ha_store:
+            await original_store_save(self, data)
             return
+        store_calls += 1
         task = asyncio.current_task()
         assert task is not None
         tasks.add(task)
-        submitted.append(snapshot.as_storage_dict())
         in_flight += 1
         peak_in_flight = max(peak_in_flight, in_flight)
         peak_tasks = max(peak_tasks, sum(not item.done() for item in tasks))
-        if len(submitted) == edges:
-            all_started.set()
         try:
-            await original_save(self, entry_id, snapshot)
+            await original_store_save(self, data)
         finally:
             in_flight -= 1
-
-    async def store_save(self, data):
-        nonlocal store_calls
-        if self is ha_store:
-            store_calls += 1
-        await original_store_save(self, data)
 
     async def write(self, data):
         if self is not ha_store:
@@ -131,7 +130,7 @@ async def test_baseline_snapshot_pressure(
 
     with monkeypatch.context() as probe:
         probe.setattr(LaundryMonitorRuntime, "_schedule_snapshot_save", schedule)
-        probe.setattr(LaundryStateStore, "async_save", save)
+        probe.setattr(LaundryStateStore, "async_schedule_save", save)
         probe.setattr(Store, "async_save", store_save)
         probe.setattr(Store, "_async_write_data", write)
 
@@ -159,24 +158,26 @@ async def test_baseline_snapshot_pressure(
                     await hass.async_block_till_done()
             if blocked:
                 await asyncio.wait_for(all_started.wait(), timeout=10)
-                # The event loop remains responsive while every save waits.
+                # All requests are captured while one writer remains active.
                 # This is a scheduling/backlog metric, not a latency bound.
                 await asyncio.sleep(0)
                 assert first_written.is_set()
-                assert store_calls == edges
-                assert len(writes) == 1
-                assert in_flight == edges
+                assert store_calls == len(writes) == in_flight == 1
+                assert len(tasks) == 1
+                latest = await integration_store.async_get(entry.entry_id)
+                assert latest is not None
+                assert latest.as_storage_dict() == submitted[-1]
         finally:
             release.set()
             await hass.async_block_till_done()
 
         assert runtime.cycle_state is LaundryCycleState.RUNNING
-        assert scheduled == len(submitted) == len(tasks) == store_calls == edges
+        assert scheduled == len(submitted) == edges
+        assert len(tasks) == (1 if blocked else edges)
         assert in_flight == 0
         assert all(task.done() for task in tasks)
-        assert peak_in_flight == (edges if blocked else 1)
-        assert peak_tasks == (edges if blocked else 1)
-        assert len(writes) == (2 if blocked else edges)
+        assert peak_in_flight == peak_tasks == 1
+        assert store_calls == len(writes) == (2 if blocked else edges)
         assert writes[0][entry.entry_id] == submitted[0]
         assert writes[-1][entry.entry_id] == submitted[-1]
         evidence = submitted[-1]["spin_evidence_timestamps"]
