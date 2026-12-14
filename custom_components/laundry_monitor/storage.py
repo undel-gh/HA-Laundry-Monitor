@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,7 +10,7 @@ from datetime import datetime, timedelta
 from math import isfinite
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -362,6 +363,7 @@ class LaundryStateStore:
     """Store snapshots for all Laundry Monitor config entries."""
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._store: Store[dict[str, dict[str, Any]]] = Store(
             hass,
             STORAGE_VERSION,
@@ -369,6 +371,12 @@ class LaundryStateStore:
         )
         self._data: dict[str, dict[str, Any]] = {}
         self._loaded = False
+        self._revision = 0
+        self._submitted_revision = 0
+        self._writer: asyncio.Task[None] | None = None
+        self._progress = asyncio.Event()
+        self._write_error: BaseException | None = None
+        self._writer_cancelled = False
 
     async def async_load(self) -> None:
         """Load storage once."""
@@ -376,9 +384,12 @@ class LaundryStateStore:
             return
 
         stored = await self._store.async_load()
+        # A concurrent loader may already have published a newer mapping.
+        if self._loaded:
+            return
         # Store handles unreadable JSON and I/O errors itself. Only report
         # a non-null, successfully loaded but malformed application payload.
-        if not self._loaded and stored is not None and not isinstance(stored, dict):
+        if stored is not None and not isinstance(stored, dict):
             _LOGGER.warning(
                 "Runtime snapshot store rejected: invalid top-level payload; "
                 "no stored cycles restored"
@@ -397,21 +408,86 @@ class LaundryStateStore:
             return SnapshotReadResult(None)
         return RuntimeSnapshot.decode_storage_dict(self._data[entry_id])
 
+    @callback
+    def async_schedule_save(self, entry_id: str, snapshot: RuntimeSnapshot) -> int:
+        """Publish a checkpoint immediately and ensure one shared writer."""
+        if not self._loaded:
+            raise RuntimeError("Snapshot store must be loaded before scheduling")
+        self._data[entry_id] = snapshot.as_storage_dict()
+        return self._async_mark_dirty()
+
+    @callback
+    def _async_mark_dirty(self) -> int:
+        """Advance the latest revision and start a writer only when idle."""
+        self._revision += 1
+        revision = self._revision
+        if not self._writer_cancelled and (self._writer is None or self._writer.done()):
+            self._write_error = None
+            self._writer = self._hass.async_create_task(
+                self._async_write_pending(), name="laundry_monitor snapshot writer"
+            )
+        return revision
+
+    @callback
+    def _async_notify_progress(self) -> None:
+        """Wake barriers without making callers own the writer task."""
+        self._progress.set()
+        self._progress = asyncio.Event()
+
+    async def _async_write_pending(self) -> None:
+        """Submit latest complete mappings serially, without a debounce."""
+        try:
+            while self._submitted_revision < self._revision:
+                revision = self._revision
+                # Entries are replaced, not mutated. Freeze the outer mapping
+                # so changes during I/O belong to the next revision.
+                await self._store.async_save(dict(self._data))
+                self._submitted_revision = revision
+                self._async_notify_progress()
+        except asyncio.CancelledError as err:
+            # An executor write might still be running. Do not start a
+            # competing writer with uncertain I/O ordering in this process.
+            self._writer_cancelled = True
+            self._write_error = err
+            _LOGGER.error("Runtime snapshot writer cancelled; restart required")
+            self._async_notify_progress()
+            raise
+        except Exception as err:
+            # Keep latest data dirty. A subsequent checkpoint may retry;
+            # never spin on persistent failures.
+            self._write_error = err
+            _LOGGER.exception("Runtime snapshot writer failed")
+            self._async_notify_progress()
+
+    async def async_wait_for_revision(self, revision: int) -> None:
+        """Wait for Store submission, not a guarantee of disk durability."""
+        while self._submitted_revision < revision:
+            if self._write_error is not None:
+                raise RuntimeError("Snapshot writer failed") from self._write_error
+            await self._progress.wait()
+
+    async def async_flush(self) -> None:
+        """Wait for the revision visible at the start of this barrier."""
+        await self.async_wait_for_revision(self._revision)
+
     async def async_save(
         self,
         entry_id: str,
         snapshot: RuntimeSnapshot,
     ) -> None:
-        """Persist one snapshot."""
+        """Publish one snapshot and await its submission to Store."""
         await self.async_load()
-        self._data[entry_id] = snapshot.as_storage_dict()
-        await self._store.async_save(self._data)
+        revision = self.async_schedule_save(entry_id, snapshot)
+        await self.async_wait_for_revision(revision)
 
     async def async_remove(self, entry_id: str) -> None:
-        """Remove one snapshot."""
+        """Remove one snapshot and await the revision containing its removal."""
         await self.async_load()
         if self._data.pop(entry_id, None) is not None:
-            await self._store.async_save(self._data)
+            revision = self._async_mark_dirty()
+            await self.async_wait_for_revision(revision)
+        else:
+            await self.async_flush()
 
 
 def select_recovery_state(

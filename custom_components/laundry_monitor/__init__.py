@@ -40,6 +40,7 @@ async def async_setup_entry(
     )
     entry.runtime_data = runtime
 
+    entry.async_on_unload(runtime.async_quiesce)
     await runtime.async_start()
     await hass.config_entries.async_forward_entry_setups(
         entry,
@@ -73,5 +74,9 @@ async def async_remove_entry(
     entry: LaundryMonitorConfigEntry,
 ) -> None:
     """Remove persisted data for a deleted config entry."""
+    # A failed platform unload can leave runtime_data alive. Stop its
+    # checkpoint producers before removing the shared mapping entry.
+    if (runtime := getattr(entry, "runtime_data", None)) is not None:
+        runtime.async_quiesce()
     store = _get_state_store(hass)
     await store.async_remove(entry.entry_id)

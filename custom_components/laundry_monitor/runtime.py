@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CONF_NAME,
+    EVENT_HOMEASSISTANT_STOP,
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
@@ -140,6 +141,12 @@ class LaundryMonitorRuntime:
     finish_detector: FinishDetector = field(init=False)
     running_finish_detector: FinishDetector = field(init=False)
 
+    _stopping: bool = field(default=False, init=False)
+    _stop_revision: int | None = field(default=None, init=False)
+    _remove_stop_listener: Callable[[], None] | None = field(
+        default=None,
+        init=False,
+    )
     _remove_source_listener: Callable[[], None] | None = field(
         default=None,
         init=False,
@@ -425,6 +432,9 @@ class LaundryMonitorRuntime:
             )
 
         self._resume_lifecycle_after_start()
+        self._remove_stop_listener = self.hass.bus.async_listen(
+            EVENT_HOMEASSISTANT_STOP, self._async_handle_stop
+        )
         _LOGGER.debug(
             "Laundry Monitor runtime ready for entry %s (%s): "
             "state=%s, power=%s, current=%s, door_open=%s, "
@@ -438,8 +448,15 @@ class LaundryMonitorRuntime:
             self.vibration_active,
         )
 
-    async def async_stop(self) -> None:
-        """Remove runtime subscriptions and timers."""
+    @callback
+    def async_quiesce(self) -> None:
+        """Stop producing checkpoints before unload, removal or shutdown."""
+        if self._stopping:
+            return
+        self._stopping = True
+        if self._remove_stop_listener is not None:
+            self._remove_stop_listener()
+            self._remove_stop_listener = None
         _LOGGER.debug(
             "Stopping Laundry Monitor runtime for entry %s (%s)",
             self.entry.entry_id,
@@ -458,12 +475,20 @@ class LaundryMonitorRuntime:
         self._cancel_pending_finished_retention("runtime stopping")
         self._cancel_pending_power_unavailable("runtime stopping")
         self._cancel_cycle_statistics_updates()
-        # A graceful entry reload is our best opportunity to checkpoint all
-        # active-cycle detector context synchronously.
-        await self.state_store.async_save(
-            self.entry.entry_id,
-            self._snapshot(),
-        )
+
+    async def _async_handle_stop(self, _event: Event) -> None:
+        """Checkpoint this runtime during HA's STOP stage."""
+        await self.async_stop()
+
+    async def async_stop(self) -> None:
+        """Quiesce and await the final checkpoint's Store submission."""
+        if not self._stopping:
+            self.async_quiesce()
+            self._stop_revision = self.state_store.async_schedule_save(
+                self.entry.entry_id, self._snapshot()
+            )
+        if self._stop_revision is not None:
+            await self.state_store.async_wait_for_revision(self._stop_revision)
 
     def _snapshot(self) -> RuntimeSnapshot:
         """Return the persistable part of runtime state."""
@@ -517,13 +542,11 @@ class LaundryMonitorRuntime:
 
     @callback
     def _schedule_snapshot_save(self) -> None:
-        """Schedule persistence without blocking the state callback."""
-        self.hass.async_create_task(
-            self.state_store.async_save(
-                self.entry.entry_id,
-                self._snapshot(),
+        """Capture a checkpoint without allocating one task per request."""
+        if not self._stopping:
+            self.state_store.async_schedule_save(
+                self.entry.entry_id, self._snapshot()
             )
-        )
 
     async def _async_restore_snapshot(self) -> None:
         """Restore a snapshot using the configured recovery policy."""
