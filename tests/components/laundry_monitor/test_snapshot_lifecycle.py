@@ -7,11 +7,15 @@ checkpoint requests separately from Store submissions and backend dispatches.
 from __future__ import annotations
 
 import asyncio
+import json
+import threading
 from copy import deepcopy
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
+from homeassistant import core as ha_core
 from homeassistant.const import (
     CONF_NAME,
     EVENT_HOMEASSISTANT_FINAL_WRITE,
@@ -22,7 +26,7 @@ from homeassistant.const import (
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
-from homeassistant.util.file import WriteError
+from homeassistant.util.file import WriteError, write_utf8_file
 
 from custom_components.laundry_monitor import async_remove_entry
 from custom_components.laundry_monitor.const import (
@@ -905,3 +909,239 @@ async def test_bounded_retire_while_stop_waits(
         assert len(gate.submissions) == len(gate.writes) == 2
         assert gate.writes[-1] == {}
         assert await _readback(hass) == {}
+
+
+class ExecutorWriteGate:
+    """Replace fixture I/O with real executor work on an isolated file.
+
+    Keep the Store save/lock/final-write protocol. Only its low-level
+    dispatch is substituted: freeze a JSON envelope and call HA's real
+    non-fsync file writer from an actual worker thread.
+    """
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        store: LaundryStateStore,
+        path: Path,
+        *,
+        yield_before_first_dispatch: bool = False,
+    ) -> None:
+        self.path = path
+        self.started = asyncio.Event()
+        self.finished = asyncio.Event()
+        self.release = threading.Event()
+        self.submissions = []
+        self.thread_ids = []
+        self.futures = []
+        self.background = []
+        target = store._store
+        hass = target.hass
+        loop = hass.loop
+        original_write = Store._async_write_data
+
+        def write_file(index, envelope):
+            self.thread_ids.append(threading.get_ident())
+            try:
+                if index == 1:
+                    loop.call_soon_threadsafe(self.started.set)
+                    assert self.release.wait(timeout=20), "Executor gate not released"
+                write_utf8_file(str(path), envelope)
+            finally:
+                if index == 1:
+                    loop.call_soon_threadsafe(self.finished.set)
+
+        async def write(instance, data):
+            if instance is not target:
+                await original_write(instance, data)
+                return
+            self.submissions.append(deepcopy(data["data"]))
+            envelope = json.dumps(data)
+            index = len(self.submissions)
+            if index == 1 and yield_before_first_dispatch:
+                # Explicit test seam: let the eager writer be registered
+                # in HA's foreground task set before dispatching its I/O.
+                await asyncio.sleep(0)
+            future = hass.async_add_executor_job(write_file, index, envelope)
+            self.futures.append(future)
+            self.background.append(future in hass._background_tasks)
+            await future
+
+        monkeypatch.setattr(Store, "_async_write_data", write)
+
+    async def read(self):
+        """Read the actual test file, independent of HA fixture storage."""
+        envelope = await asyncio.to_thread(self.path.read_text, encoding="utf-8")
+        return json.loads(envelope)["data"]
+
+    async def drain(self) -> None:
+        """Release and observe thread completion even after Future cancellation."""
+        self.release.set()
+        if self.submissions:
+            await asyncio.wait_for(self.finished.wait(), timeout=10)
+
+
+@pytest.mark.parametrize("unsafe_bypass", [False, True])
+async def test_bounded_cancel_during_executor_write(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    unsafe_bypass: bool,
+) -> None:
+    """An asyncio cancellation does not stop already running file work."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    latest = replace(first, laundry_present=False)
+    with monkeypatch.context() as probe:
+        gate = ExecutorWriteGate(probe, store, tmp_path / "snapshot.json")
+        try:
+            store.async_schedule_save("a", first)
+            await asyncio.wait_for(gate.started.wait(), timeout=10)
+            assert len(gate.thread_ids) == 1
+            assert gate.thread_ids[0] != threading.get_ident()
+            revision = store.async_schedule_save("a", latest)
+            writer = store._writer
+            assert writer is not None
+            writer.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await writer
+            assert not gate.finished.is_set()
+            assert gate.futures[0].cancelled()
+            assert store._writer_cancelled
+            assert store._submitted_revision < revision
+            assert await store.async_get("a") == latest
+            with pytest.raises(RuntimeError, match="Snapshot writer failed"):
+                await store.async_wait_for_revision(revision)
+            with pytest.raises(RuntimeError, match="Snapshot writer failed"):
+                await store.async_save("b", first)
+            assert store._writer is writer
+            assert len(gate.submissions) == 1
+            assert not gate.finished.is_set()
+
+            if unsafe_bypass:
+                # Deliberately bypass the integration's fail-closed policy
+                # only in this isolated control. The original Store lock
+                # was released by cancellation while its thread still ran.
+                newer = {
+                    "a": latest.as_storage_dict(),
+                    "b": first.as_storage_dict(),
+                }
+                await asyncio.wait_for(store._store.async_save(newer), timeout=10)
+                assert await gate.read() == newer
+                assert len(gate.thread_ids) == 2
+                assert gate.thread_ids[0] != gate.thread_ids[1]
+                assert not gate.finished.is_set()
+        finally:
+            await gate.drain()
+            await hass.async_block_till_done()
+
+        # The older thread completed after cancellation. In the bypass
+        # control it overwrote the newer file despite Store's async lock.
+        assert await gate.read() == {"a": first.as_storage_dict()}
+        assert len(gate.submissions) == (2 if unsafe_bypass else 1)
+        assert await store.async_get("a") == latest
+        assert await store.async_get("b") == first
+    assert "Runtime snapshot writer cancelled; restart required" in caplog.text
+
+
+@pytest.mark.parametrize("mode", ["eager", "final-write-release", "timeout"])
+async def test_bounded_core_shutdown_timeout_with_executor_write(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+) -> None:
+    """Exercise actual Core shutdown with a held executor thread."""
+    entry = await _entry(hass, "timeout")
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    eager = mode == "eager"
+    release_on_final_write = mode == "final-write-release"
+    with monkeypatch.context() as probe:
+        gate = ExecutorWriteGate(
+            probe,
+            store,
+            tmp_path / "snapshot.json",
+            yield_before_first_dispatch=not eager,
+        )
+        # Use the real Core timeout mechanism, only shorten its budgets.
+        probe.setattr(ha_core, "STOP_STAGE_SHUTDOWN_TIMEOUT", 2 if eager else 0.2)
+        probe.setattr(
+            ha_core,
+            "FINAL_WRITE_STAGE_SHUTDOWN_TIMEOUT",
+            0.2 if mode == "timeout" else 2,
+        )
+        final_write_seen = False
+        cancelled_at_final_write = False
+
+        async def on_final_write(_event):
+            nonlocal final_write_seen, cancelled_at_final_write
+            final_write_seen = True
+            cancelled_at_final_write = gate.futures[0].cancelled()
+            if release_on_final_write:
+                gate.release.set()
+
+        try:
+            _edge(hass, "timeout")
+            await asyncio.wait_for(gate.started.wait(), timeout=10)
+            assert gate.thread_ids[0] != threading.get_ident()
+            assert gate.background == [eager]
+            runtime.async_mark_unloaded()
+            writer = store._writer
+            assert writer is not None
+            assert not writer.done()
+            assert writer in hass._tasks
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, on_final_write)
+            await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
+
+            assert hass.state is CoreState.stopped
+            assert final_write_seen
+            assert cancelled_at_final_write is eager
+            assert runtime._stopping
+            assert runtime._remove_source_listener is None
+            assert runtime._remove_source_report_listener is None
+            assert runtime._remove_stop_listener is None
+            revision = runtime._stop_revision
+            assert revision is not None
+            latest = await store.async_get(entry.entry_id)
+            assert latest is not None
+            assert latest.laundry_present is False
+            assert len(latest.spin_evidence_timestamps) == 1
+            assert writer.done()
+            if release_on_final_write:
+                assert not writer.cancelled()
+                assert not store._writer_cancelled
+                assert not gate.futures[0].cancelled()
+                assert store._submitted_revision == revision
+                assert gate.finished.is_set()
+                assert len(gate.submissions) == 2
+                await store.async_wait_for_revision(revision)
+                assert await gate.read() == {entry.entry_id: latest.as_storage_dict()}
+            else:
+                assert writer.cancelled()
+                assert store._writer_cancelled
+                assert gate.futures[0].cancelled()
+                assert not gate.finished.is_set()
+                assert store._submitted_revision < revision
+                assert len(gate.submissions) == 1
+                with pytest.raises(RuntimeError, match="Snapshot writer failed"):
+                    await store.async_wait_for_revision(revision)
+        finally:
+            await gate.drain()
+
+        assert await gate.read() == gate.submissions[-1]
+        assert gate.submissions[0][entry.entry_id]["laundry_present"] is True
+        assert gate.submissions[-1][entry.entry_id]["laundry_present"] is (
+            not release_on_final_write
+        )
+
+    stop_timeout = "Timed out waiting for integrations to stop" in caplog.text
+    final_timeout = "Timed out waiting for final writes to complete" in caplog.text
+    cancellation = "Runtime snapshot writer cancelled; restart required" in caplog.text
+    assert stop_timeout is not eager
+    assert final_timeout is (mode == "timeout")
+    assert cancellation is not release_on_final_write

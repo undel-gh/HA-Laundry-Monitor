@@ -615,3 +615,160 @@ publication changes. Actual shutdown timeout and interruption of
 executor I/O remain Stage 4b.2, orphan cleanup and final failure
 policy Stage 4b.3, and comparative/idle STOP evidence and final
 acceptance Stage 4c. No final Issue #39 or release signoff.
+
+
+## Stage 4b.1 accepted startup completion
+
+[PR #69](https://github.com/undel-gh/HA-Laundry-Monitor/pull/69) reviewed
+HEAD `d1c6fd982f06f7804fc3fa353cdf7745403ade1e`, merged
+`e166afc2db11bef91a47e1da831aef5fe111d021`, identical tree
+`60b7b394857810ac0d0a21138cc1e4d5490ddf8e`.
+[Validate #693](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49311845912)
+and [actual-main #694](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49321582651)
+7/7 SUCCESS. 609 tests, minimum line 2248/2297 (97.87%), branch
+567/622 (91.16%), combined 2815/2919 (96.44%), seven identical
+advisory mypy diagnostics; uncovered statements/arcs 49/55 unchanged.
+Initial #692 failed only I001 and is excluded from final acceptance.
+[Archived reviewer 1](https://github.com/undel-gh/HA-Laundry-Monitor/pull/69#issuecomment-7704029045)
+and [independent reviewer 2](https://github.com/undel-gh/HA-Laundry-Monitor/pull/69#pullrequestreview-6333448992)
+confirmed the two full-Core setup/reload tests and detected the
+boundary-check negative control. Additional reviewer cancellation,
+exception and mutation probes are attributed, not author reruns or
+committed harnesses.
+
+Advisory TRY inventory increased 5 to 6 (TRY003 4 to 5; TRY400
+unchanged at one). The new site is __init__.py:46, the fixed-message
+native ConfigEntryError. Retain the native HA exception and useful
+explanatory text rather than introduce a custom class solely for
+an advisory rule. No suppression or lint gate change.
+
+## Stage 4b.2 — Shutdown timeout and live executor interruption
+
+Research only; no change to production code or cancellation policy.
+The accepted Stage 4b.1 tree is the before-version for these probes.
+
+### Exact upstream shutdown and executor contracts
+
+The three pinned Core commits cited above have the same relevant
+shutdown, eager task creation and executor tracking semantics. See
+core.py at
+[minimum](https://github.com/home-assistant/core/blob/836740c247b334d11df3058850878d061168dc57/homeassistant/core.py),
+[legacy](https://github.com/home-assistant/core/blob/357cae5c598dfcd7a0ea7dc5b1facccd4ec6037b/homeassistant/core.py)
+and [current](https://github.com/home-assistant/core/blob/d8a0dc698c8946b44e455d904000db563cfbf1ba/homeassistant/core.py).
+The named functions are async_stop, async_block_till_done,
+async_create_task_internal and async_add_executor_job.
+
+| Core phase | Default budget (seconds) | Relevant behavior |
+| --- | ---: | --- |
+| Shutdown jobs | 20 | Run registered shutdown jobs |
+| STOP integrations | 100 | Preserve old foreground task set, replace current set, cancel background futures/tasks, fire STOP, wait for new work |
+| FINAL_WRITE | 60 | Set final_write state, fire FINAL_WRITE, wait for new work |
+| CLOSE | 30 | Fire CLOSE, cancel surviving pre-STOP foreground work (individual task await limited to 0.1 s), then drain current work |
+
+These are phase wait budgets, not a measured total process-exit
+deadline. async_block_till_done waits using asyncio.wait rather than
+owning each child await: a timeout of the enclosing wait does not by
+itself cancel all the underlying tasks. Core later explicitly cancels
+survivors. Cancellation of an asyncio Future wrapping an already
+running executor job does not stop that thread.
+
+The default Store serialization and executor write paths were inspected
+in Stage 1. In minimum/legacy, _async_write_data prepares the JSON
+envelope and awaits async_add_executor_job(_write_prepared_data, ...).
+Current prepares the envelope and calls _FileStoreIO.async_write,
+which awaits async_add_executor_job(_write, ...). Both use
+write_utf8_file when atomic_writes is False (the integration default),
+which still writes a temporary file and renames it into place;
+do not equate this with the optional fsync/atomic-writes contract.
+The original Store async lock encloses the await, not the lifetime
+of a thread after that await is cancelled. A new write could acquire
+the lock while the previous thread is still alive.
+
+A further source-derived risk deserves specific testing. The integration
+starts its writer with hass.async_create_task's default eager_start=True.
+Core registers a noncompleted eager task in its foreground set only
+after the initial eager execution suspends. async_add_executor_job
+classifies a Future by whether the current task is already in that
+foreground set. If the first Store write reaches executor dispatch
+without suspending earlier, its Future can be background-tracked.
+STOP cancels background work before the STOP listeners run; the
+integration writer awaiting that Future may therefore enter fail-closed
+even without exhausting the STOP timeout. This is a source-derived
+hypothesis about the accepted production path, not a field observation.
+A preceding suspension can put the first executor Future in the
+foreground set instead. Core also replaces its task set at STOP;
+subsequent executor dispatch from a pre-STOP task can be classified
+differently. Do not equate task and executor-Future ownership.
+
+### Real-thread research probes
+
+Five new parameterized cases in test_snapshot_lifecycle.py keep the
+original integration writer, real Store.async_save/lock/FINAL_WRITE
+protocol and actual Core shutdown mechanism. A scoped test adapter
+replaces only the target Store._async_write_data, normally intercepted
+by pytest storage fixtures. It freezes the submitted envelope as JSON
+and uses the actual hass.async_add_executor_job and HA write_utf8_file
+to write a separate file under pytest tmp_path. A threading.Event
+holds the first live worker before file replacement; the event loop
+observes thread start and completion independently of the cancelled
+Future. The probe checks the worker thread identity and actual file
+contents. It does not merely hold a mock coroutine after a completed
+fixture dispatch.
+
+| Scenario | Expected observations (pending CI/review) |
+| --- | --- |
+| Direct writer cancellation, normal policy | Future and writer cancelled, old worker still held, dirty latest mapping retained, barriers fail, no second submission, old payload reaches actual file after release |
+| Deliberate unsafe bypass control | Same cancellation; explicitly call underlying Store.async_save only in the isolated test while old worker is held. New payload reaches file first; release old worker and observe stale overwrite despite Store async lock |
+| Actual Core STOP, no pre-dispatch yield | Eager dispatch Future is background-tracked; STOP cancels it early, writer fails closed, no STOP/final-write timeout needed; old worker still alive until test release |
+| Actual STOP timeout, release at FINAL_WRITE | Explicit test-only yield before first dispatch lets Core register the eager writer; first Future foreground-tracked, STOP wait times out without cancelling it. Release during FINAL_WRITE, both submissions finish and final revision reaches file |
+| Actual STOP and FINAL_WRITE timeouts | Same foreground test seam, thread held across both shortened timeouts; Core cancels old work in close stage, latest dirty revision remains unsubmitted and barrier fails; old thread can finish later |
+
+The shutdown tests call actual hass.async_stop(force=True) and shorten
+only the named STOP and FINAL_WRITE budgets (0.2 s for forced expiry,
+2 s for the non-expiring control). The deliberate pre-dispatch yield
+in two cases is a test seam to distinguish foreground timeout behavior
+from eager background cancellation. The eager case has no such yield.
+We assert Core state, log messages, cancellation timing at FINAL_WRITE,
+task/Future classification, revision/barrier status and actual file
+payload. All patches are scoped; the worker is released and its
+completion observed before exiting the scope, even after cancellation.
+The unsafe bypass is a negative control, never production behavior.
+
+Limitations: this is real executor work and real file replacement
+on a temporary file, but the adapter substitutes native Store
+serialization/dispatch and its output path; no claim to have exercised
+every native storage backend or interrupted a filesystem syscall
+mid-execution. The gate holds a running worker before the write,
+not during a kernel write, fsync or hardware failure. A released worker
+may finish after CoreState.stopped in the test; no operating-system
+process exit, power loss, physical-media durability, actual default
+timeout elapsed time or process-restart recovery is measured.
+The current file is inspected directly, not via fixture readback.
+No production payload, filesystem or config entry is touched.
+
+### Provisional decision gates
+
+If the eager/background hypothesis reproduces, it is materially more
+reachable than the previously considered external writer.cancel only
+scenario: normal STOP can cancel active executor work. Evaluate
+ensuring foreground registration before dispatch (for example
+eager_start=False) in a separately reviewed corrective increment.
+This would retain synchronous capture/publication but move initial
+dispatch to a scheduled loop turn; evaluate resulting coalescing,
+first-checkpoint ordering and cancellation-before-task-body semantics.
+Do not treat such a change as automatically sufficient for all STOP
+and FINAL_WRITE timeouts. Do not suppress real cancellation or shield
+a write indefinitely merely to obtain a successful barrier.
+
+The unsafe bypass control is intended to establish why restarting the
+writer immediately after cancelled executor await can be unsound.
+A safe recovery policy needs ownership of confirmed completion, not
+just release of the asyncio lock. Fail-closed remains interim until
+the full failure disposition is accepted. No new automatic pruning,
+restart/orphan retention policy or additional persistence-loss window
+is approved here. Stage 4b.3 must address this evidence, any necessary
+scheduling hardening, last-entry orphan handling and safe recovery;
+Stage 4c must record comparative and idle/multi-entry STOP evidence.
+Expected regression suite: 614 tests per Core. Counts and findings
+above are research assertions pending exact-HEAD CI and independent
+review, not measured candidate results. Issue #39 remains open.
