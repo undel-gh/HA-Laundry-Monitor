@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from homeassistant import core as ha_core
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.const import (
     CONF_NAME,
     EVENT_HOMEASSISTANT_FINAL_WRITE,
@@ -29,7 +30,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError, write_utf8_file
 
-from custom_components.laundry_monitor import async_remove_entry
+from custom_components.laundry_monitor import DATA_STATE_STORE, async_remove_entry
 from custom_components.laundry_monitor.const import (
     CONF_HEATING_CONFIRMATION,
     CONF_HEATING_POWER_THRESHOLD,
@@ -1473,3 +1474,164 @@ async def test_bounded_stop_listener_does_not_catch_unrelated_error(
         with pytest.raises(RuntimeError, match="unrelated lifecycle failure") as err:
             await runtime._async_handle_stop(None)
         assert err.value is failure
+
+
+@pytest.mark.parametrize("keep_other", [False, True])
+async def test_orphan_cleanup_on_core_activation(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    keep_other: bool,
+) -> None:
+    """Prune only absent entries, including after last-entry reactivation."""
+    raw = _snapshot().as_storage_dict()
+    payload = {"deleted-entry": raw}
+    retained = {}
+    if keep_other:
+        for disabled in (None, ConfigEntryDisabler.USER):
+            entry = MockConfigEntry(domain=DOMAIN, disabled_by=disabled)
+            entry.add_to_hass(hass)
+            # Preserve even fields not understood by the snapshot decoder.
+            retained[entry.entry_id] = {**raw, "unknown_field": "retained"}
+        payload.update(retained)
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_save(payload)
+
+    active = await _entry(hass, "reactivated")
+    store = active.runtime_data.state_store
+    await store.async_flush()
+    persisted = await _readback(hass)
+    assert set(persisted) == {*retained, active.entry_id}
+    for entry_id, expected in retained.items():
+        assert persisted[entry_id] == expected
+    assert await store.async_get("deleted-entry") is None
+    assert persisted[active.entry_id]["cycle_state"] == "running"
+
+
+async def test_orphan_cleanup_noop_without_orphans(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An uninitialized or clean store must not publish a cleanup revision."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    store = LaundryStateStore(hass)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        gate.release.set()
+        store.async_prune_orphans()
+        assert store._revision == 0
+        assert store._writer is None
+        await store.async_save(entry.entry_id, _snapshot())
+        revision = store._revision
+        store.async_prune_orphans()
+        await store.async_flush()
+        assert store._revision == revision
+        assert len(gate.submissions) == len(gate.writes) == 1
+
+
+async def test_orphan_cleanup_coalesces_with_inflight_checkpoint(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cleanup cannot race a separate Store or discard the latest live data."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    store = LaundryStateStore(hass)
+    first = _snapshot()
+    latest = replace(first, laundry_present=False)
+    await store.async_save("deleted-entry", first)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        try:
+            revision = store.async_schedule_save(entry.entry_id, first)
+            await asyncio.wait_for(gate.first.wait(), 10)
+            store.async_prune_orphans()
+            assert store._revision == revision + 1
+            store.async_prune_orphans()
+            assert store._revision == revision + 1
+            latest_revision = store.async_schedule_save(entry.entry_id, latest)
+            assert len(gate.submissions) == 1
+        finally:
+            gate.release.set()
+            await hass.async_block_till_done()
+        await store.async_wait_for_revision(latest_revision)
+        assert len(gate.tasks) == 1
+        assert len(gate.submissions) == len(gate.writes) == 2
+        assert gate.writes[-1] == {entry.entry_id: latest.as_storage_dict()}
+    assert await _readback(hass) == {entry.entry_id: latest.as_storage_dict()}
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["adapter", "native"])
+async def test_orphan_cleanup_during_uncertain_io_is_fail_closed(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    native: bool,
+) -> None:
+    """Registry cleanup cannot restart an in-body cancelled writer."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    with monkeypatch.context() as probe:
+        gate = ExecutorWriteGate(
+            probe, store, tmp_path / "snapshot.json", native=native
+        )
+        try:
+            revision = store.async_schedule_save("deleted-entry", first)
+            await asyncio.wait_for(gate.started.wait(), 10)
+            writer = store._writer
+            assert writer is not None
+            writer.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await writer
+            assert not gate.finished.is_set()
+            store.async_prune_orphans()
+            assert store._revision == revision + 1
+            assert await store.async_get("deleted-entry") is None
+            with pytest.raises(SnapshotWriteError):
+                await store.async_flush()
+            assert store._writer is writer
+            assert len(gate.submissions) == 1
+        finally:
+            await gate.drain()
+            await hass.async_block_till_done()
+        assert await gate.read() == {"deleted-entry": first.as_storage_dict()}
+        # Even observed worker completion is not a public Store guarantee
+        # available to production code. The same store remains fail-closed.
+        with pytest.raises(SnapshotWriteError):
+            await store.async_flush()
+        assert len(gate.submissions) == 1
+
+
+async def test_orphan_last_entry_handled_failure_then_reactivation(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A swallowed Store error can leave the last snapshot on disk."""
+    entry = await _entry(hass, "last_entry")
+    store = entry.runtime_data.state_store
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    before = await _readback(hass)
+    original_write = Store._async_write_data
+
+    async def fail(instance, data):
+        if instance is store._store:
+            raise WriteError("synthetic orphan removal failure")
+        await original_write(instance, data)
+
+    with monkeypatch.context() as probe:
+        probe.setattr(Store, "_async_write_data", fail)
+        await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.config_entries.async_get_entry(entry.entry_id) is None
+        assert await store.async_get(entry.entry_id) is None
+        assert await _readback(hass) == before
+
+    # Model fresh integration activation after all old I/O is known done.
+    # This fixture does not simulate process exit or physical durability.
+    assert not hass.config_entries.async_entries(DOMAIN)
+    hass.data.pop(DATA_STATE_STORE)
+    active = await _entry(hass, "new_entry")
+    await active.runtime_data.state_store.async_flush()
+    assert set(await _readback(hass)) == {active.entry_id}
