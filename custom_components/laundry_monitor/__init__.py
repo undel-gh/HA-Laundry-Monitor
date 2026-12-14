@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 
 from .const import DOMAIN, PLATFORMS
 from .repairs import LaundryMonitorRepairs
@@ -41,7 +42,8 @@ async def async_setup_entry(
     entry.runtime_data = runtime
 
     entry.async_on_unload(runtime.async_quiesce)
-    await runtime.async_start()
+    if not await runtime.async_start():
+        raise ConfigEntryError("Laundry Monitor runtime startup was interrupted")
     await hass.config_entries.async_forward_entry_setups(
         entry,
         _PLATFORM_ENUMS,

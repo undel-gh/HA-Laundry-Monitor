@@ -400,19 +400,19 @@ class LaundryMonitorRuntime:
             if isinstance((entity_id := self.entry.data.get(key)), str) and entity_id
         )
 
-    async def async_start(self) -> None:
-        """Read initial source states and subscribe to future changes."""
+    async def async_start(self) -> bool:
+        """Start source subscriptions and report whether startup completed."""
         _LOGGER.debug(
             "Starting Laundry Monitor runtime for entry %s (%s)",
             self.entry.entry_id,
             self.name,
         )
         if self._stopping:
-            return
+            return False
         self._read_all_source_states()
         await self._async_restore_snapshot()
         if self._stopping:
-            return
+            return False
 
         if self.source_entity_ids:
             self._remove_source_listener = async_track_state_change_event(
@@ -454,6 +454,7 @@ class LaundryMonitorRuntime:
             self.door_open,
             self.vibration_active,
         )
+        return True
 
     @callback
     def async_quiesce(self) -> None:

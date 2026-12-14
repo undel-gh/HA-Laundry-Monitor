@@ -779,9 +779,9 @@ async def test_bounded_quiesce_incomplete_start_preserves_snapshot(
         finally:
             release.set()
             if start is not None:
-                await asyncio.wait_for(start, timeout=10)
+                assert await asyncio.wait_for(start, timeout=10) is False
         if not during_restore:
-            await runtime.async_start()
+            assert await runtime.async_start() is False
         await runtime.async_stop()
         assert runtime._stopping
         assert not runtime._started
