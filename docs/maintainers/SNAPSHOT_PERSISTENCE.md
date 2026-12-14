@@ -912,6 +912,21 @@ and Core state, plus worker exceptions and independent per-worker
 completion events; a cancelled Future must not hide a late worker
 exception. All gates are released and completions awaited in cleanup.
 
+Initial [Validate #698](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49333260598)
+reported 622 passed and six failed in every Core environment. All
+adapter cases, new pre-start/coalescing/STOP error cases and existing
+regressions passed. Only native cases failed: native Store write logs
+were present, but the worker gate was never entered and no expected
+executor job was observed. The class-level executor interception did
+not intercept the fixture's concrete hass method. The correction
+patches the actual hass instance instead, checks that the target
+Store (and current Core's FileStoreIO) resolves that observer, forwards
+unrelated jobs through the previous bound method, and invokes the
+real Core executor for gated jobs as before. No production changes,
+removed assertions, altered timeout budgets or fallback to adapter
+mode. The failed run does not establish native corrective behavior
+or final acceptance; the corrected matrix must establish it.
+
 The old eager failure scenario is intentionally replaced by a corrected
 normal-STOP scenario; historical failure evidence remains above and
 in the accepted research tree. No pre-dispatch yield seam is used

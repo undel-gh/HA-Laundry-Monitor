@@ -951,6 +951,7 @@ class ExecutorWriteGate:
             else "write_utf8_file"
         )
         original_executor = HomeAssistant.async_add_executor_job
+        original_bound_executor = hass.async_add_executor_job
 
         def run_worker(index, done, job, args):
             self.thread_ids.append(threading.get_ident())
@@ -968,13 +969,11 @@ class ExecutorWriteGate:
                 if index == 1:
                     loop.call_soon_threadsafe(self.finished.set)
 
-        def dispatch(instance, job, *args):
+        def dispatch(job, *args):
             owner = getattr(job, "__self__", None)
-            if instance is hass and (
-                owner is target or (native_io is not None and owner is native_io)
-            ):
+            if owner is target or (native_io is not None and owner is native_io):
                 return dispatch_gated(job, *args)
-            return original_executor(instance, job, *args)
+            return original_bound_executor(job, *args)
 
         def dispatch_gated(job, *args):
             done = asyncio.Event()
@@ -1004,7 +1003,13 @@ class ExecutorWriteGate:
             monkeypatch.setattr(target, "path", str(path))
             if native_io is not None:
                 monkeypatch.setattr(native_io, "path", str(path))
-            monkeypatch.setattr(HomeAssistant, "async_add_executor_job", dispatch)
+            # Fixture subclasses can override the executor method. Patch
+            # the concrete instance, and preserve the original bound method
+            # for unrelated jobs. Gated jobs use the real Core implementation.
+            monkeypatch.setattr(hass, "async_add_executor_job", dispatch)
+            assert target.hass.async_add_executor_job is dispatch
+            if native_io is not None:
+                assert native_io._hass.async_add_executor_job is dispatch
         monkeypatch.setattr(Store, "_async_write_data", write)
 
     async def read(self):
