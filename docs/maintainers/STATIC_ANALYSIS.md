@@ -77,7 +77,7 @@ The source scope includes the integration package, including unexecuted Python m
 
 ## Advisory mypy evaluation
 
-After the minimum regression and coverage checks, CI attempts installation of mypy 1.19.1 into that environment, checks dependencies and analyzes only the integration package with Python 3.14 targeting. Imported modules are followed silently (their own diagnostics are not the target); missing imports are not globally ignored. The initial evaluation is advisory, including installation or tool failures; distinguish those failures from actual type findings. Do not interpret a green aggregate check as a successful mypy evaluation.
+After the minimum regression and coverage checks, CI attempts installation of mypy 1.19.1 into that environment, checks dependencies and analyzes only the integration package with Python 3.14 targeting. Imported modules are followed silently (their own diagnostics are not the target); missing imports are not globally ignored. The initial evaluation is advisory, including installation or tool failures; distinguish those failures from actual type findings. Do not interpret a green aggregate check as a successful mypy evaluation. The advisory step can exit 1 for genuine type findings and display a GitHub Actions error annotation even when the containing minimum-test job and aggregate check succeed. Verify the step logs and job conclusion separately.
 
 ```sh
 python -m pip install mypy==1.19.1

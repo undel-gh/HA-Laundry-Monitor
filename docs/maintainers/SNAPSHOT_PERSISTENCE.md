@@ -526,8 +526,8 @@ is acceptable; any changed retention/deletion policy needs review.
 
 The schedule-before-load and absent-entry branches are tested rather
 than removed to improve coverage. The no-STOP-listener quiesce path is
-also exercised. Expanded advisory TRY003 sites retain existing
-exception types/messages for this increment. TRY400 in the cancellation
+also exercised. The existing advisory TRY003 sites from Stage 3 retain their
+exception types/messages; Stage 4a adds no advisory TRY sites. TRY400 in the cancellation
 handler is intentionally left as a fixed error message rather than
 including an externally supplied cancellation payload/traceback.
 No blanket suppression or lint gate change. This is a logging
@@ -543,3 +543,75 @@ and final acceptance evidence after those results. Neither a fresh
 Store readback nor an awaited submission guarantees fsync, atomic
 crash recovery or persistence of dirty memory after restart.
 No additional persistence-loss window is approved by Stage 4a.
+
+
+## Stage 4a accepted lifecycle hardening
+
+[PR #68](https://github.com/undel-gh/HA-Laundry-Monitor/pull/68) reviewed
+HEAD `d0fcd148aa10c0c684ba1a279ee34007d060cb03`, merged
+`95c1e5032510a035644d955c8082ee8674a5c984`, identical tree
+`82e8abe070ca367caf568f2d3b88dff3c4900b8b`.
+[Validate #690](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49300196206)
+and [actual-main #691](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49307626307)
+7/7 SUCCESS. Minimum 607 passed, line 2245/2294 (97.86%), branch
+565/620 (91.13%), combined 2810/2914 (96.43%). Seven identical
+advisory mypy diagnostics, five existing advisory TRY sites, no new
+TRY sites in Stage 4a. Uncovered statements 51 to 49 and arcs 60
+to 55, with the prior defensive gaps exercised.
+[Archived reviewer 1](https://github.com/undel-gh/HA-Laundry-Monitor/pull/68#issuecomment-7701968026)
+and [independent reviewer 2](https://github.com/undel-gh/HA-Laundry-Monitor/pull/68#pullrequestreview-6332285728)
+confirmed scoped lifecycle hardening and the full-Core removal orphan
+risk. The first reviewer reports two detected negative controls
+(retirement and post-restore guards) and a synthetic full-integration
+startup interruption probe; these are attributed reviewer experiments,
+not author reruns or committed harnesses.
+
+## Stage 4b.1 — Startup completion at the integration boundary
+
+Stage 4a prevents a quiesced runtime from installing late subscriptions
+or publishing a final snapshot if startup is incomplete. Its
+async_start method formerly returned None on both normal completion
+and early return, so async_setup_entry could still forward platforms,
+start Repairs and report successful setup for a stopped runtime.
+Reviewer 1 reproduced this synthetic integration-boundary gap
+(LOADED with _started=False and _stopping=True). Reachability through
+ordinary Core unload, removal or STOP was not established.
+
+The candidate makes async_start return a boolean completion result:
+False at the existing pre-start and post-restore stopping guards,
+True only after normal startup finishes. The integration checks this
+result before forwarding platforms or constructing Repairs. An
+interrupted startup raises ConfigEntryError with fixed explanatory
+text; this uses Core's setup-error mechanism rather than a retry
+or a falsely successful setup. The original async_on_unload quiesce
+callback remains registered before startup. Exceptions and genuine
+task cancellation are not caught or converted to boolean results by
+the runtime or integration. The change does not add a new retry loop
+or an interruption source.
+
+For the three supported Core versions, the exact tagged
+config_entries.py sources cited above handle ConfigEntryError,
+process setup-failure unload callbacks, and set SETUP_ERROR rather
+than LOADED for a failed setup. The current Core also normalizes
+the component setup return contract, so an explicit ConfigEntryError
+is preferable to depending on legacy False-return behavior.
+A deliberate later reload can construct a fresh runtime through the
+normal Core entry lifecycle.
+
+The two existing runtime-level incomplete-startup cases now assert
+the False completion result. Two additional cases use the actual
+Core config-entry setup API, injecting quiescence before startup or
+at a gated restore await, with a real seeded HA Store snapshot.
+They assert setup False/SETUP_ERROR, no platform forwarding or Repairs
+start, no new checkpoint/revision or listener, unchanged stored
+payload, and successful explicit reload with a fresh running runtime
+restoring the prior cycle start and laundry state. The injection is
+controlled synthetic interruption, not evidence that normal Core
+operations can cause the race. These assertions are pending exact-HEAD
+CI and independent review. Expected regression suite: 609 tests.
+
+No writer, storage schema, fail-closed policy, detector or entity
+publication changes. Actual shutdown timeout and interruption of
+executor I/O remain Stage 4b.2, orphan cleanup and final failure
+policy Stage 4b.3, and comparative/idle STOP evidence and final
+acceptance Stage 4c. No final Issue #39 or release signoff.
