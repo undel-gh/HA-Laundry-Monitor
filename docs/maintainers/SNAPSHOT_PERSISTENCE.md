@@ -1091,3 +1091,175 @@ No claim of power-loss safety, physical disk writes, fsync, process-exit
 recovery or guaranteed cleanup while the integration is absent.
 Stage 4c comparative/idle/multi-entry STOP and final Issue #39 acceptance
 remain required.
+
+## Stage 4b.3 accepted policy
+
+[PR #72](https://github.com/undel-gh/HA-Laundry-Monitor/pull/72) reviewed
+HEAD `28057470def12e51d525befcd42669921efd859a`, merged
+`7bddb330928df18f6ee953ac5940b8628a236844`; all nine changed blobs
+match. [Exact-head #702](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49347081992)
+and [actual-main #703](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49353060295)
+8/8 SUCCESS, 635 tests per Core across 2026.6.0 / 2026.10.4 /
+2026.11.1 / 2026.12.2. Minimum #703 line 2279/2328 (97.90%),
+branch 582/634 (91.80%), combined 2861/2962 (96.59%);
+seven exact advisory mypy diagnostics unchanged from #701.
+[Review 1](https://github.com/undel-gh/HA-Laundry-Monitor/pull/72#issuecomment-7708417346)
+and [review 2](https://github.com/undel-gh/HA-Laundry-Monitor/pull/72#pullrequestreview-6336261513)
+accepted the architecture. Maintainer explicitly accepted registry-based
+reconciliation, in-process fail-closed and conditional last-entry
+retention/offline fallback and merged. The remaining limitation is an
+accepted policy, not guaranteed physical deletion.
+
+## Stage 4c — Comparative verification and final acceptance candidate
+
+### Comparison methodology and evidence
+
+Use the accepted Stage 1 and 2 baseline, not an inferred disk-write
+count. For direct reproduction on the common minimum pin, check out
+`f9f29d1172a21222f4b0bc1a7fe8fcf512554bd1` separately and run
+the original pressure test with `requirements_test_min.txt`:
+
+```sh
+python -m pip install -r requirements_test_min.txt
+python -m pip check
+python -m pytest -vv -s tests/components/laundry_monitor/test_snapshot_pressure.py
+```
+
+Run the same command on the final candidate in a separate environment.
+The baseline test is named test_baseline_snapshot_pressure and the
+candidate is test_bounded_snapshot_pressure; the 240 electrical reports,
+three drained edges, 64 held-lock edges, evidence ordering and readback
+are retained. The final implementation observes the shared writer
+rather than the old per-request integration save tasks. Distinguish
+runtime checkpoint requests, distinct integration-owned writer/save
+tasks, peak concurrent saves, Store calls and backend dispatches.
+CI passing assertions are executable count evidence; independent
+reproduction with -s also exposes the printed counts. This increment
+does not rerun the historical checkout locally or report wall-clock
+speedup. Accepted baseline is #682/#683 (and #685/#686 for lifecycle);
+accepted final production is #702/#703. Exact candidate revalidation
+and review are still required.
+
+| Workload | Baseline requests / tasks / Store submissions / dispatches | Final accepted production assertions |
+| --- | --- | --- |
+| 240 non-concluding electrical reports | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| Three drained edges | 3 / 3 / 3 / 3 | 3 / 3 / 3 / 3 |
+| 64 held-lock edges | 64 / 64 / 64 / 2 | 64 / 1 / 2 / 2 |
+| Two entries and reload | 5 / see Stage 2 / 5 / 2 | 5 / 1 / 2 / 2 |
+| Two entries and remove | 6 incl. removal / see Stage 2 / 6 / 3 | 6 incl. removal / 2 / 3 / 3 |
+| Five drained mixed checkpoints | 5 / see Stage 2 / 5 / 5 | 5 / 5 / 5 / 5 |
+
+The 64 held-lock case reduces tasks and peak outstanding saves from
+64 to 1 (98.4375%) and Store calls from 64 to 2 (96.875%); dispatches
+stay at two. Peak integration saves and writers are bounded at one.
+Sparse checkpoint cost is unchanged. No disk-wear, memory-use, CPU,
+field event frequency or Recorder transaction claim follows. Event-loop
+progress is observed in the gated workloads, not a measured latency bound.
+The previous reviewer-only same-turn differential (64 requests, one
+writer, 2->1 calls and dispatches across Stage 4b.2/4b.2a) remains
+attributed evidence; the new 64 same-turn test pins one latest complete
+mapping across two entries with zero dispatch before yielding.
+It is a direct store publication workload, not a physical sensor burst.
+
+### New closure evidence (expected, pending candidate CI)
+
+- Idle runtime: 120 power + 120 current reports, zero revisions,
+  writer tasks, submissions and backend dispatches; actual STOP
+  still captures one final checkpoint, one writer, one Store call and
+  one dispatch. Repeated stop/late scheduling is a no-op. No idle
+  write-elision optimization or detector change is proposed.
+- 64 same-turn publications over two keys: one writer, one submission,
+  one dispatch; latest complete mapping contains both entries.
+- Two loaded entries plus an unloaded retained entry, actual Core
+  STOP/FINAL_WRITE/CLOSE, adapter and native paths. Preserve real
+  heating evidence, vibration timestamps, laundry tracking and the
+  unloaded entry's raw mapping. Both loaded STOP tasks complete and
+  their distinct target revisions are either satisfied or explicitly
+  failed. Stop-created case expects one shared writer/Store call/
+  dispatch at FINAL_WRITE; held pre-STOP case expects one writer and
+  two submissions/dispatches. Both timeouts case expects one writer,
+  one dispatch, both unsatisfied barriers and two fixed STOP error
+  reports; cancelled worker can finish late without competing I/O.
+  No stale post-stop checkpoint. Gate holds real file work before
+  replacement and retains shortened timeout budgets as in Stage 4b.2a.
+
+Eight added parameterized cases are expected (643 per Core).
+All existing pressure, mixed, reload/remove, cancellation and orphan
+tests remain intact. Production files, schema, requirements, workflow,
+detectors and release files are unchanged. Coverage may change through
+new paths exercised by tests; report measured counts, not a target
+increase. No artificial defensive-state injection solely for coverage.
+
+### Final acceptance mapping and limits
+
+| Issue #39 criterion | Evidence and final disposition |
+| --- | --- |
+| Audit supported Store and runtime semantics | Stage 1 source audit, 4b.2 executor source/native probes, 4b.3 current Core verification |
+| Representative/pathological pressure | Stage 1 baseline, Stage 3 implementation, final retained pressure cases; bounded counts, not disk or CPU benchmarking |
+| Decide whether coalescing is justified | Stage 2/3: reduce backlog and clarify ownership; no disk amplification premise |
+| Bounded latest-dirty with prompt checkpoints and lifecycle | Stage 3/4a/4b.1/4b.2a; synchronous capture, one writer, no timer, accepted first dispatch scheduling interval |
+| Concurrent updates, errors, lifecycle, evidence and ordering | Prior lifecycle and native cancellation/STOP tests, registry reconciliation and final idle/multi-entry probes; pending candidate verification |
+| Before/after comparison and trade-offs | Accepted historical counts above, final assertions, explicitly accepted scheduling/cancellation/retention policies; pending final review |
+
+A returned Store submission satisfies a revision barrier, not an fsync
+or physical-write acknowledgement. A Core-handled SerializationError
+or WriteError can leave older data on disk. A next checkpoint can retry
+an ordinary returned error or pre-body cancellation; no autonomous
+retry. In-body cancellation is permanently fail-closed in the shared
+store for the current process; no competing writer even if the test
+observes the old worker finish. Explicit lifecycle callers see failure,
+STOP reports the fixed message and genuine cancellation remains
+transparent. The non-eager initial dispatch shifts the submission
+boundary by a scheduled turn, may coalesce intermediate checkpoints
+and is not a crash-durability improvement. Orphans are pruned on
+successful activation using the full registry; last-entry removal
+failure can retain data indefinitely if no later activation occurs.
+Offline procedure and its conditions remain as accepted in Stage 4b.3.
+No actual process restart, process exit, mid-syscall interruption,
+power-loss or physical-media durability proof. No issue closure or
+1.0.0/release signoff before exact-head 8/8 CI, two independent final
+reviews, maintainer merge and actual-main CI. #44, #57, #45 and #34
+remain separate.
+
+### Stage 4c review correction — direct writer creation evidence
+
+Initial [Validate #704](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49354193446)
+at `bd16a9477c31007b0d4882ea8f87568e1fbd9b59` was 7/8: all four
+Core suites and aggregate Tests, HACS and Hassfest passed, but the
+required Ruff format check failed; the subsequent documentation steps
+were skipped. Both independent reports reproduced 643 tests on
+minimum/current, and the GitHub reviewer reproduced all four suites.
+Both independently repeated the historical pressure comparison at the
+common minimum pin; counts agree with the table above. Coverage is
+unchanged from #703 (2279/2328 lines, 582/634 branches), and no new
+advisory findings were reported. These reviewer results are attributed,
+not author reruns or acceptance of the failed exact-head run.
+
+Review 1 additionally found a measurement blind spot: the Store-calling
+task sets do not count a writer created but finishing without a Store
+call. Its disposable negative control created a writer per revision;
+initial same-turn and both STOP-created tests still passed. That is
+an evidence defect, not an observed production writer defect. Add a
+scoped synchronous wrapper of the target store's _async_write_pending
+coroutine factory, which increments at construction, before execution
+or cancellation, then returns the original coroutine unchanged. The
+existing production call passes that coroutine to async_create_task.
+Keep the independent Store-calling task, submission, backend, payload
+and completion checks. Idle observes zero creations during reports and
+one during STOP, including repeated STOP; 64 same-turn publications
+observe one creation before yielding and still one after drain; each
+of the six multi-entry STOP cases observes zero/one creations before
+STOP (STOP-created/pre-existing writer respectively) and exactly one
+across the entire measured interval, including late calls. This counts
+factory invocations, not just writers reaching Store.async_save; no
+async wrapper, new scheduling seam or modification to production.
+The reviewer negative control should now fail on the creation count;
+its corrected reproduction is pending review, not claimed executed.
+
+Resolve the three formatter hunks in the same correction without
+changing the shutdown assertions, apart from strengthening writer
+creation evidence; add a comment to the timeout stale-file assertion.
+No test cases added or removed, expected 643 per Core. Fresh exact-HEAD
+CI 8/8 and renewed independent reviews remain required; #704 is not
+final acceptance evidence. No changes to production, requirements,
+workflow, schema, release or the accepted failure policy.

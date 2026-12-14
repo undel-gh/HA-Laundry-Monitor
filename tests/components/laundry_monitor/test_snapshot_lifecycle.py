@@ -32,6 +32,7 @@ from homeassistant.util.file import WriteError, write_utf8_file
 
 from custom_components.laundry_monitor import DATA_STATE_STORE, async_remove_entry
 from custom_components.laundry_monitor.const import (
+    CONF_CURRENT_SENSOR,
     CONF_HEATING_CONFIRMATION,
     CONF_HEATING_POWER_THRESHOLD,
     CONF_POWER_SENSOR,
@@ -1635,3 +1636,309 @@ async def test_orphan_last_entry_handled_failure_then_reactivation(
     active = await _entry(hass, "new_entry")
     await active.runtime_data.state_store.async_flush()
     assert set(await _readback(hass)) == {active.entry_id}
+
+
+class WriterCreationProbe:
+    """Count writer coroutine creation independently of Store-calling tasks."""
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, store: LaundryStateStore
+    ) -> None:
+        self.created = 0
+        original = LaundryStateStore._async_write_pending
+
+        def create(instance):
+            # A synchronous wrapper observes construction, before HA creates
+            # the task or the coroutine can execute (or be cancelled).
+            if instance is store:
+                self.created += 1
+            return original(instance)
+
+        monkeypatch.setattr(LaundryStateStore, "_async_write_pending", create)
+
+
+async def test_final_idle_reports_and_stop_checkpoint(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Idle electrical reports cost no saves; STOP still checkpoints once."""
+    power = "sensor.idle_pressure_power"
+    current = "sensor.idle_pressure_current"
+    hass.states.async_set(power, "0.3")
+    hass.states.async_set(current, "0.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_NAME: "Idle pressure probe",
+            CONF_POWER_SENSOR: power,
+            CONF_CURRENT_SENSOR: current,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    assert runtime.cycle_state is LaundryCycleState.IDLE
+    revision = store._revision
+    with monkeypatch.context() as probe:
+        creations = WriterCreationProbe(probe, store)
+        gate = WriteGate(probe, store)
+        gate.release.set()
+        for index in range(120):
+            hass.states.async_set(power, str(0.3 + 0.1 * (index % 2)))
+            hass.states.async_set(current, "0.0")
+        await hass.async_block_till_done()
+        assert runtime.cycle_state is LaundryCycleState.IDLE
+        assert store._revision == revision
+        assert gate.requests == gate.submissions == gate.writes == []
+        assert not gate.tasks
+        assert creations.created == 0
+
+        await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
+        assert hass.state is CoreState.stopped
+        assert runtime._stopping
+        assert runtime._remove_source_listener is None
+        assert runtime._remove_source_report_listener is None
+        assert runtime._remove_stop_listener is None
+        assert runtime._stop_revision == revision + 1
+        assert store._submitted_revision == revision + 1
+        assert creations.created == 1
+        assert len(gate.requests) == len(gate.tasks) == 1
+        assert len(gate.submissions) == len(gate.writes) == 1
+        assert all(task.done() for task in gate.tasks)
+        expected = {entry.entry_id: gate.requests[0][1]}
+        assert expected[entry.entry_id]["cycle_state"] == "idle"
+        assert gate.submissions == gate.writes == [expected]
+        assert await _readback(hass) == expected
+
+        # A late explicit STOP is an already satisfied barrier, not a save.
+        await runtime.async_stop()
+        runtime._schedule_snapshot_save()
+        assert store._revision == revision + 1
+        assert creations.created == 1
+        assert len(gate.submissions) == 1
+
+
+async def test_final_same_turn_64_checkpoints(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pin the reviewed same-turn differential at the 64-request scale."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    expected = {}
+    with monkeypatch.context() as probe:
+        creations = WriterCreationProbe(probe, store)
+        gate = WriteGate(probe, store)
+        gate.release.set()
+        for index in range(64):
+            entry_id = "a" if index % 2 == 0 else "b"
+            snapshot = replace(first, last_transition_reason=f"checkpoint_{index}")
+            expected[entry_id] = snapshot.as_storage_dict()
+            revision = store.async_schedule_save(entry_id, snapshot)
+        assert revision == 64
+        assert len(gate.requests) == 64
+        assert gate.submissions == gate.writes == []
+        assert store._data == expected
+        created_before_yield = creations.created
+        await asyncio.wait_for(store.async_wait_for_revision(revision), timeout=10)
+        await hass.async_block_till_done()
+        assert store._submitted_revision == revision
+        assert created_before_yield == creations.created == 1
+        assert len(gate.tasks) == 1
+        assert all(task.done() for task in gate.tasks)
+        assert gate.submissions == gate.writes == [expected]
+    assert await _readback(hass) == expected
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["adapter", "native"])
+@pytest.mark.parametrize("mode", ["stop-created", "in-flight", "timeout"])
+async def test_final_multi_entry_core_stop(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+    native: bool,
+) -> None:
+    """Actual Core STOP shares one writer and preserves each entry's evidence."""
+    stop_tasks = []
+    original_stop = LaundryMonitorRuntime._async_handle_stop
+
+    async def observe_stop(runtime, event):
+        task = asyncio.current_task()
+        assert task is not None
+        stop_tasks.append(task)
+        await original_stop(runtime, event)
+
+    with monkeypatch.context() as observe:
+        observe.setattr(LaundryMonitorRuntime, "_async_handle_stop", observe_stop)
+        a = await _entry(hass, "final_a", heating=True)
+        b = await _entry(hass, "final_b")
+        retained = await _entry(hass, "final_retained")
+    assert await hass.config_entries.async_unload(retained.entry_id)
+    await hass.async_block_till_done()
+    ra, rb = a.runtime_data, b.runtime_data
+    store = ra.state_store
+    assert rb.state_store is store
+    retained_raw = (await _readback(hass))[retained.entry_id]
+
+    # Establish real detector evidence before measuring shutdown.
+    now = dt_util.utcnow()
+    with monkeypatch.context() as clock:
+        clock.setattr(dt_util, "utcnow", lambda: now)
+        hass.states.async_set("sensor.final_a_power", "1200")
+        await hass.async_block_till_done()
+        now += timedelta(seconds=1)
+        ra._async_cycle_statistics_tick(now)
+        await hass.async_block_till_done()
+        hass.states.async_set("sensor.final_a_power", "45")
+        await hass.async_block_till_done()
+    _edge(hass, "final_b")
+    await hass.async_block_till_done()
+    assert (await _readback(hass))[a.entry_id]["heating_detected"] is True
+
+    stop_created = mode == "stop-created"
+    timeout = mode == "timeout"
+    if stop_created:
+        _edge(hass, "final_a")
+        rb.async_mark_unloaded()
+        await hass.async_block_till_done()
+    with monkeypatch.context() as probe:
+        creations = WriterCreationProbe(probe, store)
+        gate = ExecutorWriteGate(
+            probe, store, tmp_path / "multi-entry.json", native=native
+        )
+        probe.setattr(ha_core, "STOP_STAGE_SHUTDOWN_TIMEOUT", 0.2 if timeout else 2)
+        probe.setattr(
+            ha_core, "FINAL_WRITE_STAGE_SHUTDOWN_TIMEOUT", 0.2 if timeout else 2
+        )
+        submissions = []
+        tasks = set()
+        original_save = Store.async_save
+
+        async def save(instance, data):
+            if instance is store._store:
+                task = asyncio.current_task()
+                assert task is not None
+                tasks.add(task)
+                submissions.append(deepcopy(data))
+            await original_save(instance, data)
+
+        probe.setattr(Store, "async_save", save)
+        final_write_seen = False
+
+        async def on_stop(_event):
+            if mode == "in-flight":
+                async with asyncio.timeout(10):
+                    while ra._stop_revision is None or rb._stop_revision is None:
+                        await asyncio.sleep(0)
+                assert len(submissions) == 1
+                gate.release.set()
+
+        async def on_final_write(_event):
+            nonlocal final_write_seen
+            final_write_seen = True
+            if stop_created:
+                await asyncio.wait_for(gate.started.wait(), timeout=10)
+                gate.release.set()
+            else:
+                assert not gate.futures[0].cancelled()
+
+        try:
+            if not stop_created:
+                _edge(hass, "final_a")
+                await asyncio.wait_for(gate.started.wait(), timeout=10)
+                assert gate.background == [False]
+                rb.async_mark_unloaded()
+                writer = store._writer
+                assert writer is not None and not writer.done()
+                assert writer in hass._tasks
+            else:
+                assert store._writer is not None and store._writer.done()
+            created_before_stop = creations.created
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop)
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, on_final_write)
+            await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
+
+            assert hass.state is CoreState.stopped
+            assert final_write_seen
+            assert len(stop_tasks) == 2
+            assert all(task.done() for task in stop_tasks)
+            await asyncio.gather(*stop_tasks)
+            for runtime in (ra, rb):
+                assert runtime._stopping
+                assert runtime._remove_source_listener is None
+                assert runtime._remove_source_report_listener is None
+                assert runtime._remove_stop_listener is None
+                assert runtime._stop_revision is not None
+
+            assert ra._stop_revision != rb._stop_revision
+            assert store._revision == max(ra._stop_revision, rb._stop_revision)
+            latest = deepcopy(store._data)
+            assert set(latest) == {a.entry_id, b.entry_id, retained.entry_id}
+            assert latest[retained.entry_id] == retained_raw
+            assert latest[a.entry_id]["heating_detected"] is True
+            assert latest[a.entry_id]["heating_detected_at"] is not None
+            assert len(latest[a.entry_id]["spin_evidence_timestamps"]) == 1
+            assert len(latest[b.entry_id]["spin_evidence_timestamps"]) == 1
+            assert latest[b.entry_id]["laundry_present"] is False
+            writer = store._writer
+            assert writer is not None and writer.done()
+            assert created_before_stop == (0 if stop_created else 1)
+            assert creations.created == 1
+            assert len(tasks) == 1
+            assert all(task.done() for task in tasks)
+            if timeout:
+                assert writer.cancelled()
+                assert store._writer_cancelled
+                assert gate.futures[0].cancelled()
+                assert not gate.finished.is_set()
+                assert len(submissions) == len(gate.submissions) == 1
+                assert store._submitted_revision < min(
+                    ra._stop_revision, rb._stop_revision
+                )
+                for runtime in (ra, rb):
+                    with pytest.raises(SnapshotWriteError):
+                        await runtime.async_stop()
+            else:
+                assert not writer.cancelled()
+                assert not store._writer_cancelled
+                assert store._submitted_revision == store._revision
+                assert gate.finished.is_set()
+                expected_submissions = 1 if stop_created else 2
+                assert len(submissions) == len(gate.submissions) == expected_submissions
+                assert gate.background == ([True] if stop_created else [False, True])
+                assert gate.dispatch_states[-1] is CoreState.final_write
+                assert await gate.read() == latest
+                for runtime in (ra, rb):
+                    await runtime.async_stop()
+            # Late runtime calls cannot publish after quiescence.
+            revision = store._revision
+            ra._schedule_snapshot_save()
+            rb._schedule_snapshot_save()
+            assert store._revision == revision
+            assert creations.created == 1
+        finally:
+            await gate.drain()
+            if stop_tasks:
+                await asyncio.wait_for(
+                    asyncio.gather(*stop_tasks, return_exceptions=True), timeout=10
+                )
+        assert await gate.read() == gate.submissions[-1]
+        assert gate.submissions[-1][retained.entry_id] == retained_raw
+        if timeout:
+            # The failed final revision is newer than the late worker's file.
+            assert gate.submissions[-1][b.entry_id]["laundry_present"] is True
+            assert store._data[b.entry_id]["laundry_present"] is False
+
+    assert ("Timed out waiting for integrations to stop" in caplog.text) is timeout
+    assert ("Timed out waiting for final writes to complete" in caplog.text) is timeout
+    stop_errors = caplog.text.count(
+        "Runtime snapshot final checkpoint failed during shutdown"
+    )
+    assert stop_errors == (2 if timeout else 0)
