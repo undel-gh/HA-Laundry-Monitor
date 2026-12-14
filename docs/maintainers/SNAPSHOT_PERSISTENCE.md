@@ -791,3 +791,169 @@ Stage 4c must record comparative and idle/multi-entry STOP evidence.
 Expected regression suite: 614 tests per Core. Counts and findings
 above are research assertions pending exact-HEAD CI and independent
 review, not measured candidate results. Issue #39 remains open.
+
+
+## Stage 4b.2 accepted shutdown research
+
+[PR #70](https://github.com/undel-gh/HA-Laundry-Monitor/pull/70) reviewed
+HEAD `389bf661e0536e7899722230fb767aac2b27c794`, merged
+`5692e8583f87ffc1c0eb665aa1d7be9eaa054c38`, identical tree
+`666669553eb782bdb38efd24bed74fbed006451d`.
+[Validate #696](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49324591284)
+and [actual-main #697](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49330976100)
+7/7 SUCCESS. 614 tests per Core, minimum line 2248/2297 (97.87%),
+branch 567/622 (91.16%), combined 2815/2919 (96.44%), uncovered
+49/55 and seven identical mypy diagnostics. Production tree unchanged.
+Failed initial #695 is failure-path evidence, not acceptance evidence.
+
+[Archived reviewer 1](https://github.com/undel-gh/HA-Laundry-Monitor/pull/70#issuecomment-7705341460)
+reports independent native minimum-Core eager-STOP and unsafe-bypass
+stale-overwrite probes and a detected eager_start=False negative
+control. [Independent reviewer 2](https://github.com/undel-gh/HA-Laundry-Monitor/pull/70#pullrequestreview-6334340121)
+reproduced the full suites and focused research cases in all three
+pinned Cores and verified exact upstream source contracts. Reviewer 2
+could not directly re-fetch #695 logs due to rate limiting; the
+author's earlier log inspection and reviewer 1's differential
+reproduction support that record. Extra reviewer probes are attributed
+results, not author reruns or committed harnesses. Both reviews
+accepted the research only and made a production corrective increment
+mandatory. Eager/background cancellation is native-reachable during
+normal STOP, not only external task cancellation; unsafe retry while
+the old worker lives can overwrite the newer mapping. No field
+incident or full durability claim.
+
+## Stage 4b.2a — Foreground registration and STOP failure handling
+
+This is a production corrective candidate, not final failure-policy
+acceptance. It addresses the two defects identified by Stage 4b.2.
+The writer remains shared and bounded to one active integration-owned
+task. Capture, mapping replacement, monotonic revisions, Store defaults
+and recovery schema are unchanged.
+
+### Registration and initial dispatch
+
+Use hass.async_create_task with explicit eager_start=False. Across the
+three audited Core versions this registers the task in the foreground
+set before its coroutine runs. Snapshot publication remains synchronous,
+but the first Store submission is now scheduled on a subsequent loop
+turn. There is no timer, artificial debounce or delay-save mechanism.
+Several same-turn checkpoints can coalesce before the first dispatch;
+the first submitted envelope may therefore contain later revisions
+rather than the first individual checkpoint. A barrier for an earlier
+revision is satisfied by submission of that revision or a newer
+complete mapping. The new same-turn test expects three requests
+(two updates to A, one to B), one writer and one Store submission /
+dispatch containing the latest A and B. Existing drained and
+held-in-flight workload contracts remain regression gates. The change
+to the initial dispatch boundary is intentional and requires reviewer
+and maintainer acceptance; no stronger crash-loss-window guarantee
+is asserted.
+
+### Cancellation before body entry versus in-flight cancellation
+
+A non-eager task can be cancelled before the coroutine's try/except
+executes. A task done callback observes this case and wakes revision
+barriers with the recorded CancelledError. An already-done current
+writer is also reconciled synchronously by the publication and barrier
+paths, so a delayed done callback cannot leave a waiter hanging or
+permit stale completion to affect a replacement task. The identity
+check and existing error guard make observation idempotent.
+In-body cancellation continues to record fail-closed before re-raising;
+that path is never treated as pre-start cancellation.
+
+Pre-start cancellation has not attempted Store submission, so it
+does not permanently poison the store. A later checkpoint may start a
+new writer and submit the latest mapping; no automatic retry is
+scheduled. Unsatisfied barriers observe the recorded failure unless
+a later successful submission satisfies their target, consistent with
+the existing revision/error model. This deliberately distinguishes
+known absence of I/O from ambiguous I/O ordering. Cancellation inside
+the writer body still retains dirty data, notifies barriers, prevents
+further dispatch for that store instance, and requires restart.
+This conservative rule remains even if a test later observes worker
+completion; safe in-process recovery of uncertain I/O is Stage 4b.3.
+
+New tests pin two independent waiters, zero Store calls after pre-body
+cancellation, retry only on a new checkpoint, and reconciliation
+before the old done callback runs (both publication and barrier
+paths). The old callback must not poison the replacement. No arbitrary
+suppression of CancelledError.
+
+### STOP event versus explicit lifecycle
+
+SnapshotWriteError is a RuntimeError subtype for failed revision
+submission; the barrier keeps the previous message and chained cause.
+Only the runtime STOP event listener catches this type and logs a
+fixed non-sensitive message that the final checkpoint failed during
+shutdown. It neither claims success of persistence nor launches a
+retry; Core can continue its shutdown without an unretrieved task
+exception. Explicit async_stop, unload/remove and Store barriers still
+propagate the typed failure. Genuine task cancellation and unrelated
+exceptions remain transparent. No change to Core's handling of
+WriteError/SerializationError internally swallowed by Store. Tests
+exercise actual Core STOP with unexpected Store submission failure,
+the same failed revision on explicit stop, cancellation of a listener
+while the writer remains active, and propagation of unrelated error.
+Existing failed unload/removal and orphan characterization remain
+regression gates.
+
+### Corrective real-executor evidence
+
+The Stage 4b.2 adapter is retained, and the same cases are extended to
+native dispatch. Native mode captures the original Store write method
+at collection (before function-scoped storage mocks), invokes that
+method for the target Store and redirects its output path under
+tmp_path (including current Core's FileStoreIO). It gates the actual
+executor job rather than substituting serialization. The dispatched
+worker function name is checked against the pinned path. Both modes
+preserve the Store save/lock/final-write protocol and use real HA
+executor threads and real files. Track every dispatch's classification
+and Core state, plus worker exceptions and independent per-worker
+completion events; a cancelled Future must not hide a late worker
+exception. All gates are released and completions awaited in cleanup.
+
+The old eager failure scenario is intentionally replaced by a corrected
+normal-STOP scenario; historical failure evidence remains above and
+in the accepted research tree. No pre-dispatch yield seam is used
+for the corrected shutdown probes.
+
+| Case (both adapter and native) | Expected observation, pending CI |
+| --- | --- |
+| Direct cancellation | First Future foreground, in-flight failure stays fail-closed; old worker can still complete; no second integration write |
+| Unsafe bypass | Test-only bypass after cancellation still allows stale overwrite |
+| Pre-STOP writer, release during STOP | Initial foreground Future survives STOP sweep; latest final checkpoint deferred to FINAL_WRITE, persisted |
+| Pre-STOP writer, STOP timeout then release at FINAL_WRITE | Future not cancelled at FINAL_WRITE; both submissions complete; latest persisted |
+| Pre-STOP writer, STOP and FINAL_WRITE timeout | Foreground Future cancelled only later; dirty revision not submitted; STOP logs failure; explicit barrier still raises; old worker can complete |
+| Writer created by STOP checkpoint | No pre-STOP write; STOP submits deferred envelope, FINAL_WRITE writes it; correct final revision |
+
+For the pre-STOP success cases, expect dispatch classifications
+[foreground, background]: Core replaced its task set, so a later
+dispatch from the old writer or eager FINAL_WRITE event task can be
+background-classified. The initial STOP background cancellation
+sweep has already passed. For a writer created during STOP, the
+only actual backend dispatch is expected at FINAL_WRITE from the
+eager Store listener (background). This is not a guarantee of
+unlimited shutdown time. The timeout case holds the original thread
+through both shortened budgets and retains fail-closed; the STOP
+listener must complete normally after reporting the typed barrier
+failure. Assertions pin cancellation status at FINAL_WRITE and the
+dispatch stage, not nanosecond timing.
+
+Limitations: actual file work is held before replacement, not inside
+a kernel syscall. Only test timeout budgets shortened. No OS process
+exit, fsync, power-loss, storage-media durability, actual default
+timeout latency or full restart claim. The native mode exercises
+pinned native serialization/dispatch with a controlled worker gate
+and test output path; no production filesystem touched.
+
+Stage 4b.2a expected test delta: five old research parameterizations
+become twelve corrected adapter/native cases (+7); seven additional
+coalescing, pre-start cancellation and STOP failure cases (+7).
+Expected full suite 628 per Core. Production coverage and advisory
+inventory must be measured, not presumed unchanged. A new fixed
+error-level STOP log may add advisory TRY400; retain meaningful
+fixed logging without attaching arbitrary underlying error text.
+No new lint suppressions or gate changes. Stage 4b.3 must still decide
+final failure/recovery and orphan retention/cleanup, including last
+entry, and Stage 4c comparative/idle/multi-entry STOP acceptance.
+No final Issue #39 or release signoff.

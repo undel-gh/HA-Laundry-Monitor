@@ -359,6 +359,10 @@ def _aware_datetime_tuple_discard_invalid(value: Any) -> tuple[datetime, ...]:
     return tuple(timestamps)
 
 
+class SnapshotWriteError(RuntimeError):
+    """A snapshot revision could not complete its Store submission."""
+
+
 class LaundryStateStore:
     """Store snapshots for all Laundry Monitor config entries."""
 
@@ -421,12 +425,38 @@ class LaundryStateStore:
         """Advance the latest revision and start a writer only when idle."""
         self._revision += 1
         revision = self._revision
+        if self._writer is not None:
+            self._async_observe_writer_done(self._writer)
         if not self._writer_cancelled and (self._writer is None or self._writer.done()):
             self._write_error = None
+            # Register the task before any executor dispatch. An eager
+            # first await can otherwise be classified as HA background work.
             self._writer = self._hass.async_create_task(
-                self._async_write_pending(), name="laundry_monitor snapshot writer"
+                self._async_write_pending(),
+                name="laundry_monitor snapshot writer",
+                eager_start=False,
             )
+            self._writer.add_done_callback(self._async_observe_writer_done)
         return revision
+
+    @callback
+    def _async_observe_writer_done(self, task: asyncio.Task[None]) -> None:
+        """Observe cancellation before the writer coroutine entered its body."""
+        if (
+            task is not self._writer
+            or not task.cancelled()
+            or self._write_error is not None
+        ):
+            return
+        # The body records every in-body cancellation before re-raising.
+        # If it did not, no Store submission was attempted. Fail current
+        # barriers, but a later checkpoint can safely retry.
+        try:
+            task.result()
+        except asyncio.CancelledError as err:
+            self._write_error = err
+            _LOGGER.warning("Runtime snapshot writer cancelled before start")
+            self._async_notify_progress()
 
     @callback
     def _async_notify_progress(self) -> None:
@@ -462,8 +492,12 @@ class LaundryStateStore:
     async def async_wait_for_revision(self, revision: int) -> None:
         """Wait for Store submission, not a guarantee of disk durability."""
         while self._submitted_revision < revision:
+            if self._writer is not None:
+                self._async_observe_writer_done(self._writer)
             if self._write_error is not None:
-                raise RuntimeError("Snapshot writer failed") from self._write_error
+                raise SnapshotWriteError(
+                    "Snapshot writer failed"
+                ) from self._write_error
             await self._progress.wait()
 
     async def async_flush(self) -> None:
