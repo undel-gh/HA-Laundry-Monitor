@@ -24,6 +24,7 @@ from homeassistant.const import (
     STATE_ON,
 )
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers import storage as ha_storage
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError, write_utf8_file
@@ -44,6 +45,7 @@ from custom_components.laundry_monitor.storage import (
     STORAGE_VERSION,
     LaundryStateStore,
     RuntimeSnapshot,
+    SnapshotWriteError,
 )
 
 from ._ha_compat import MockConfigEntry
@@ -911,13 +913,13 @@ async def test_bounded_retire_while_stop_waits(
         assert await _readback(hass) == {}
 
 
-class ExecutorWriteGate:
-    """Replace fixture I/O with real executor work on an isolated file.
+# Capture native dispatch at collection, before function-scoped storage mocks.
+_NATIVE_STORE_WRITE = Store._async_write_data
+_NATIVE_FILE_IO = getattr(ha_storage, "_FileStoreIO", None)
 
-    Keep the Store save/lock/final-write protocol. Only its low-level
-    dispatch is substituted: freeze a JSON envelope and call HA's real
-    non-fsync file writer from an actual worker thread.
-    """
+
+class ExecutorWriteGate:
+    """Hold real executor work in adapter or native Store dispatch mode."""
 
     def __init__(
         self,
@@ -925,7 +927,7 @@ class ExecutorWriteGate:
         store: LaundryStateStore,
         path: Path,
         *,
-        yield_before_first_dispatch: bool = False,
+        native: bool = False,
     ) -> None:
         self.path = path
         self.started = asyncio.Event()
@@ -935,38 +937,90 @@ class ExecutorWriteGate:
         self.thread_ids = []
         self.futures = []
         self.background = []
+        self.dispatch_states = []
+        self.dispatch_jobs = []
+        self.completions = []
+        self.worker_errors = []
         target = store._store
         hass = target.hass
         loop = hass.loop
         original_write = Store._async_write_data
 
-        def write_file(index, envelope):
+        native_io = getattr(target, "_io", None)
+        self.expected_job = (
+            ("_write" if native_io is not None else "_write_prepared_data")
+            if native
+            else "write_utf8_file"
+        )
+        original_executor = HomeAssistant.async_add_executor_job
+        original_bound_executor = hass.async_add_executor_job
+
+        def run_worker(index, done, job, args):
             self.thread_ids.append(threading.get_ident())
             try:
                 if index == 1:
                     loop.call_soon_threadsafe(self.started.set)
                     assert self.release.wait(timeout=20), "Executor gate not released"
-                write_utf8_file(str(path), envelope)
+                job(*args)
+            except BaseException as err:
+                # A cancelled Future cannot report a late worker exception.
+                self.worker_errors.append(err)
+                raise
             finally:
+                loop.call_soon_threadsafe(done.set)
                 if index == 1:
                     loop.call_soon_threadsafe(self.finished.set)
+
+        def dispatch(job, *args):
+            owner = getattr(job, "__self__", None)
+            if owner is target or (native_io is not None and owner is native_io):
+                return dispatch_gated(job, *args)
+            return original_bound_executor(job, *args)
+
+        def dispatch_gated(job, *args):
+            done = asyncio.Event()
+            self.completions.append(done)
+            future = original_executor(
+                hass, run_worker, len(self.completions), done, job, args
+            )
+            self.futures.append(future)
+            self.background.append(future in hass._background_tasks)
+            self.dispatch_states.append(hass.state)
+            self.dispatch_jobs.append(job.__name__)
+            return future
 
         async def write(instance, data):
             if instance is not target:
                 await original_write(instance, data)
                 return
             self.submissions.append(deepcopy(data["data"]))
-            envelope = json.dumps(data)
-            index = len(self.submissions)
-            if index == 1 and yield_before_first_dispatch:
-                # Explicit test seam: let the eager writer be registered
-                # in HA's foreground task set before dispatching its I/O.
-                await asyncio.sleep(0)
-            future = hass.async_add_executor_job(write_file, index, envelope)
-            self.futures.append(future)
-            self.background.append(future in hass._background_tasks)
-            await future
+            if native:
+                await _NATIVE_STORE_WRITE(instance, data)
+            else:
+                await dispatch_gated(write_utf8_file, str(path), json.dumps(data))
 
+        if native:
+            # Exercise each Core's original serialization and dispatch,
+            # redirecting only the isolated output path and worker gate.
+            monkeypatch.setattr(target, "path", str(path))
+            if native_io is not None:
+                # The official fixture replaces _FileStoreIO with a subclass
+                # whose async_write only updates a dictionary. Restore the
+                # native dispatch on this object, not the global fixture.
+                assert _NATIVE_FILE_IO is not None
+                assert isinstance(native_io, _NATIVE_FILE_IO)
+                assert native_io._write.__func__ is _NATIVE_FILE_IO._write
+                monkeypatch.setattr(native_io, "path", str(path))
+                native_write = _NATIVE_FILE_IO.async_write.__get__(native_io)
+                monkeypatch.setattr(native_io, "async_write", native_write)
+                assert native_io.async_write is native_write
+            # Fixtures can override the executor method on the instance. Patch
+            # the concrete instance, and preserve the original bound method
+            # for unrelated jobs. Gated jobs use the real Core implementation.
+            monkeypatch.setattr(hass, "async_add_executor_job", dispatch)
+            assert target.hass.async_add_executor_job is dispatch
+            if native_io is not None:
+                assert native_io._hass.async_add_executor_job is dispatch
         monkeypatch.setattr(Store, "_async_write_data", write)
 
     async def read(self):
@@ -977,10 +1031,15 @@ class ExecutorWriteGate:
     async def drain(self) -> None:
         """Release and observe thread completion even after Future cancellation."""
         self.release.set()
-        if self.submissions:
-            await asyncio.wait_for(self.finished.wait(), timeout=10)
+        if self.completions:
+            await asyncio.wait_for(
+                asyncio.gather(*(done.wait() for done in self.completions)), timeout=10
+            )
+        assert not self.worker_errors
+        assert self.dispatch_jobs == [self.expected_job] * len(self.submissions)
 
 
+@pytest.mark.parametrize("native", [False, True], ids=["adapter", "native"])
 @pytest.mark.parametrize("unsafe_bypass", [False, True])
 async def test_bounded_cancel_during_executor_write(
     hass: HomeAssistant,
@@ -988,6 +1047,7 @@ async def test_bounded_cancel_during_executor_write(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
     unsafe_bypass: bool,
+    native: bool,
 ) -> None:
     """An asyncio cancellation does not stop already running file work."""
     store = LaundryStateStore(hass)
@@ -995,11 +1055,14 @@ async def test_bounded_cancel_during_executor_write(
     first = _snapshot()
     latest = replace(first, laundry_present=False)
     with monkeypatch.context() as probe:
-        gate = ExecutorWriteGate(probe, store, tmp_path / "snapshot.json")
+        gate = ExecutorWriteGate(
+            probe, store, tmp_path / "snapshot.json", native=native
+        )
         try:
             store.async_schedule_save("a", first)
             await asyncio.wait_for(gate.started.wait(), timeout=10)
             assert len(gate.thread_ids) == 1
+            assert gate.background == [False]
             assert gate.thread_ids[0] != threading.get_ident()
             revision = store.async_schedule_save("a", latest)
             writer = store._writer
@@ -1046,7 +1109,10 @@ async def test_bounded_cancel_during_executor_write(
     assert "Runtime snapshot writer cancelled; restart required" in caplog.text
 
 
-@pytest.mark.parametrize("mode", ["eager", "final-write-release", "timeout"])
+@pytest.mark.parametrize("native", [False, True], ids=["adapter", "native"])
+@pytest.mark.parametrize(
+    "mode", ["stop-release", "final-write-release", "timeout", "stop-created"]
+)
 async def test_bounded_core_shutdown_timeout_with_executor_write(
     hass: HomeAssistant,
     enable_custom_integrations: None,
@@ -1054,14 +1120,13 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
     mode: str,
+    native: bool,
 ) -> None:
-    """Exercise actual Core shutdown with a held executor thread."""
+    """Exercise corrected registration and STOP failure reporting."""
     stop_tasks = []
     original_stop = LaundryMonitorRuntime._async_handle_stop
 
     async def observe_stop(runtime, event):
-        # Retain Core's real STOP listener task so its expected exception
-        # can be awaited explicitly instead of leaking into fixture teardown.
         task = asyncio.current_task()
         assert task is not None
         stop_tasks.append(task)
@@ -1072,61 +1137,69 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
         entry = await _entry(hass, "timeout")
     runtime = entry.runtime_data
     store = runtime.state_store
-    eager = mode == "eager"
-    release_on_final_write = mode == "final-write-release"
+    stop_created = mode == "stop-created"
+    timeout = mode == "timeout"
+    stop_timeout = mode in ("final-write-release", "timeout")
     with monkeypatch.context() as probe:
         gate = ExecutorWriteGate(
-            probe,
-            store,
-            tmp_path / "snapshot.json",
-            yield_before_first_dispatch=not eager,
+            probe, store, tmp_path / "snapshot.json", native=native
         )
-        # Use the real Core timeout mechanism, only shorten its budgets.
-        probe.setattr(ha_core, "STOP_STAGE_SHUTDOWN_TIMEOUT", 2 if eager else 0.2)
         probe.setattr(
-            ha_core,
-            "FINAL_WRITE_STAGE_SHUTDOWN_TIMEOUT",
-            0.2 if mode == "timeout" else 2,
+            ha_core, "STOP_STAGE_SHUTDOWN_TIMEOUT", 0.2 if stop_timeout else 2
+        )
+        probe.setattr(
+            ha_core, "FINAL_WRITE_STAGE_SHUTDOWN_TIMEOUT", 0.2 if timeout else 2
         )
         final_write_seen = False
         cancelled_at_final_write = False
 
+        async def on_stop(_event):
+            if mode == "stop-release":
+                async with asyncio.timeout(10):
+                    while runtime._stop_revision is None:
+                        await asyncio.sleep(0)
+                gate.release.set()
+
         async def on_final_write(_event):
             nonlocal final_write_seen, cancelled_at_final_write
             final_write_seen = True
-            cancelled_at_final_write = gate.futures[0].cancelled()
-            if release_on_final_write:
+            if stop_created:
+                await asyncio.wait_for(gate.started.wait(), timeout=10)
                 gate.release.set()
+            else:
+                cancelled_at_final_write = gate.futures[0].cancelled()
+                if mode == "final-write-release":
+                    gate.release.set()
 
         try:
-            _edge(hass, "timeout")
-            await asyncio.wait_for(gate.started.wait(), timeout=10)
-            assert gate.thread_ids[0] != threading.get_ident()
-            assert gate.background == [eager]
-            runtime.async_mark_unloaded()
-            writer = store._writer
-            assert writer is not None
-            assert not writer.done()
-            assert writer in hass._tasks
+            if not stop_created:
+                _edge(hass, "timeout")
+                await asyncio.wait_for(gate.started.wait(), timeout=10)
+                assert gate.thread_ids[0] != threading.get_ident()
+                assert gate.background == [False]
+                runtime.async_mark_unloaded()
+                writer = store._writer
+                assert writer is not None
+                assert not writer.done()
+                assert writer in hass._tasks
+            else:
+                writer = store._writer
+                assert writer is not None and writer.done()
+                assert gate.submissions == []
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, on_stop)
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, on_final_write)
             await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
 
             assert len(stop_tasks) == 1
             stop_task = stop_tasks[0]
             assert stop_task.done()
-            if release_on_final_write:
-                await stop_task
-            else:
-                with pytest.raises(
-                    RuntimeError, match="^Snapshot writer failed$"
-                ) as err:
-                    await stop_task
-                assert err.value.__cause__ is store._write_error
-                assert isinstance(err.value.__cause__, asyncio.CancelledError)
+            # Even a failed persistence barrier is explicitly reported by
+            # STOP, not leaked as an unretrieved task exception.
+            await stop_task
 
             assert hass.state is CoreState.stopped
             assert final_write_seen
-            assert cancelled_at_final_write is eager
+            assert not cancelled_at_final_write
             assert runtime._stopping
             assert runtime._remove_source_listener is None
             assert runtime._remove_source_report_listener is None
@@ -1135,16 +1208,23 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
             assert revision is not None
             latest = await store.async_get(entry.entry_id)
             assert latest is not None
-            assert latest.laundry_present is False
-            assert len(latest.spin_evidence_timestamps) == 1
-            assert writer.done()
-            if release_on_final_write:
+            assert latest.laundry_present is stop_created
+            assert len(latest.spin_evidence_timestamps) == int(not stop_created)
+            if stop_created:
+                assert store._writer is not writer
+                writer = store._writer
+            assert writer is not None and writer.done()
+            if not timeout:
                 assert not writer.cancelled()
                 assert not store._writer_cancelled
                 assert not gate.futures[0].cancelled()
                 assert store._submitted_revision == revision
                 assert gate.finished.is_set()
-                assert len(gate.submissions) == 2
+                assert len(gate.submissions) == (1 if stop_created else 2)
+                # The final-write event runs eagerly, or the pre-STOP
+                # writer is no longer in Core's current foreground set.
+                assert gate.background == ([True] if stop_created else [False, True])
+                assert gate.dispatch_states[-1] is CoreState.final_write
                 await store.async_wait_for_revision(revision)
                 assert await gate.read() == {entry.entry_id: latest.as_storage_dict()}
             else:
@@ -1154,12 +1234,17 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
                 assert not gate.finished.is_set()
                 assert store._submitted_revision < revision
                 assert len(gate.submissions) == 1
-                with pytest.raises(RuntimeError, match="Snapshot writer failed"):
+                assert gate.background == [False]
+                with pytest.raises(SnapshotWriteError, match="Snapshot writer failed"):
                     await store.async_wait_for_revision(revision)
+                # The event listener catches only this typed failure.
+                # Explicit lifecycle callers continue to receive it.
+                with pytest.raises(SnapshotWriteError) as err:
+                    await runtime.async_stop()
+                assert err.value.__cause__ is store._write_error
+                assert isinstance(err.value.__cause__, asyncio.CancelledError)
         finally:
             await gate.drain()
-            # Retrieve the listener outcome even if an earlier assertion
-            # failed. The normal path above verifies its exact exception.
             if stop_tasks:
                 await asyncio.wait_for(
                     asyncio.gather(*stop_tasks, return_exceptions=True), timeout=10
@@ -1168,12 +1253,223 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
         assert await gate.read() == gate.submissions[-1]
         assert gate.submissions[0][entry.entry_id]["laundry_present"] is True
         assert gate.submissions[-1][entry.entry_id]["laundry_present"] is (
-            not release_on_final_write
+            timeout or stop_created
         )
 
-    stop_timeout = "Timed out waiting for integrations to stop" in caplog.text
-    final_timeout = "Timed out waiting for final writes to complete" in caplog.text
-    cancellation = "Runtime snapshot writer cancelled; restart required" in caplog.text
-    assert stop_timeout is not eager
-    assert final_timeout is (mode == "timeout")
-    assert cancellation is not release_on_final_write
+    assert ("Timed out waiting for integrations to stop" in caplog.text) is stop_timeout
+    assert ("Timed out waiting for final writes to complete" in caplog.text) is timeout
+    cancelled = "Runtime snapshot writer cancelled; restart required" in caplog.text
+    assert cancelled is timeout
+    assert (
+        "Runtime snapshot final checkpoint failed during shutdown" in caplog.text
+    ) is timeout
+
+
+async def test_bounded_same_turn_checkpoints_coalesce_before_dispatch(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Capture synchronously but dispatch the latest mapping on the next turn."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    latest = replace(first, laundry_present=False)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        gate.release.set()
+        first_revision = store.async_schedule_save("a", first)
+        writer = store._writer
+        assert writer is not None and writer in hass._tasks
+        revision = store.async_schedule_save("a", latest)
+        final_revision = store.async_schedule_save("b", first)
+        assert (first_revision, revision, final_revision) == (1, 2, 3)
+        assert store._writer is writer
+        assert gate.submissions == gate.writes == []
+        assert store._submitted_revision == 0
+        assert await store.async_get("a") == latest
+        assert await store.async_get("b") == first
+        await asyncio.wait_for(store.async_wait_for_revision(first_revision), 10)
+        await asyncio.wait_for(store.async_flush(), 10)
+        await hass.async_block_till_done()
+        expected = {"a": latest.as_storage_dict(), "b": first.as_storage_dict()}
+        assert len(gate.requests) == 3
+        assert gate.tasks == {writer}
+        assert gate.submissions == gate.writes == [expected]
+        assert store._submitted_revision == final_revision
+    assert await _readback(hass) == expected
+
+
+async def test_bounded_prestart_cancellation_wakes_barriers_and_retries(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No body entry means no I/O ambiguity and a safe next-checkpoint retry."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    latest = replace(first, laundry_present=False)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        gate.release.set()
+        revision = store.async_schedule_save("a", first)
+        writer = store._writer
+        assert writer is not None
+        # Eagerly enter two independent barriers without yielding to writer.
+        waiters = [
+            hass.async_create_task(
+                store.async_wait_for_revision(revision), eager_start=True
+            )
+            for _ in range(2)
+        ]
+        assert all(not waiter.done() for waiter in waiters)
+        assert writer.cancel("cancel before writer starts")
+        for waiter in waiters:
+            with pytest.raises(
+                SnapshotWriteError, match="Snapshot writer failed"
+            ) as err:
+                await asyncio.wait_for(waiter, timeout=10)
+            assert isinstance(err.value.__cause__, asyncio.CancelledError)
+        assert writer.cancelled()
+        assert not store._writer_cancelled
+        assert store._submitted_revision == 0
+        assert await store.async_get("a") == first
+        assert gate.submissions == gate.writes == []
+        with pytest.raises(SnapshotWriteError):
+            await asyncio.wait_for(store.async_flush(), 10)
+        await asyncio.wait_for(store.async_save("a", latest), 10)
+        await hass.async_block_till_done()
+        assert store._writer is not writer
+        assert len(gate.submissions) == len(gate.writes) == 1
+        assert store._submitted_revision == revision + 1
+    assert await _readback(hass) == {"a": latest.as_storage_dict()}
+    assert caplog.text.count("Runtime snapshot writer cancelled before start") == 1
+
+
+@pytest.mark.parametrize("observe_by_barrier", [False, True])
+async def test_bounded_prestart_cancel_replacement_before_done_callback(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    observe_by_barrier: bool,
+) -> None:
+    """A cancelled old task's delayed callback cannot poison its replacement."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    latest = replace(first, laundry_present=False)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        gate.release.set()
+        revision = store.async_schedule_save("a", first)
+        writer = store._writer
+        assert writer is not None
+        writer.cancel()
+        # The task becomes cancelled before its scheduled callbacks run.
+        await asyncio.sleep(0)
+        assert writer.cancelled()
+        assert store._write_error is None
+        assert gate.submissions == []
+        if observe_by_barrier:
+            # This await must not suspend waiting for a callback that
+            # has not yet run: the already-done task is observable now.
+            with pytest.raises(SnapshotWriteError) as err:
+                await store.async_wait_for_revision(revision)
+            assert isinstance(err.value.__cause__, asyncio.CancelledError)
+        next_revision = store.async_schedule_save("a", latest)
+        replacement = store._writer
+        assert replacement is not None and replacement is not writer
+        assert next_revision == revision + 1
+        await asyncio.wait_for(store.async_wait_for_revision(next_revision), 10)
+        await hass.async_block_till_done()
+        assert not store._writer_cancelled
+        assert store._write_error is None
+        assert gate.tasks == {replacement}
+        assert gate.submissions == gate.writes == [{"a": latest.as_storage_dict()}]
+    assert caplog.text.count("Runtime snapshot writer cancelled before start") == 1
+
+
+async def test_bounded_stop_listener_reports_unexpected_submission_failure(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Actual STOP logs typed failure; explicit lifecycle still receives it."""
+    entry = await _entry(hass, "stop_failure")
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    original_save = Store.async_save
+    failure = LookupError("synthetic submission failure")
+    calls = 0
+
+    async def fail(instance, data):
+        nonlocal calls
+        if instance is store._store:
+            calls += 1
+            raise failure
+        await original_save(instance, data)
+
+    with monkeypatch.context() as probe:
+        probe.setattr(Store, "async_save", fail)
+        await asyncio.wait_for(hass.async_stop(force=True), 10)
+        assert hass.state is CoreState.stopped
+        assert calls == 1
+        assert store._write_error is failure
+        assert runtime._stop_revision is not None
+        assert store._submitted_revision < runtime._stop_revision
+        with pytest.raises(SnapshotWriteError) as err:
+            await runtime.async_stop()
+        assert err.value.__cause__ is failure
+        assert calls == 1
+    assert "Runtime snapshot final checkpoint failed during shutdown" in caplog.text
+    assert not store._writer_cancelled
+
+
+async def test_bounded_stop_listener_cancellation_remains_transparent(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """STOP does not catch CancelledError or take ownership of shared writer."""
+    entry = await _entry(hass, "stop_cancel")
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        listener = asyncio.create_task(runtime._async_handle_stop(None))
+        try:
+            await asyncio.wait_for(gate.first.wait(), 10)
+            writer = store._writer
+            assert writer is not None and not writer.done()
+            listener.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await listener
+            assert not writer.cancelled()
+        finally:
+            gate.release.set()
+            await hass.async_block_till_done()
+        await asyncio.wait_for(store.async_flush(), 10)
+        assert store._submitted_revision == runtime._stop_revision
+        assert not store._writer_cancelled
+        assert len(gate.writes) == 1
+
+
+async def test_bounded_stop_listener_does_not_catch_unrelated_error(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the typed revision failure is handled at the STOP boundary."""
+    entry = await _entry(hass, "stop_error")
+    runtime = entry.runtime_data
+    failure = RuntimeError("unrelated lifecycle failure")
+
+    async def fail(_runtime):
+        raise failure
+
+    with monkeypatch.context() as probe:
+        probe.setattr(LaundryMonitorRuntime, "async_stop", fail)
+        with pytest.raises(RuntimeError, match="unrelated lifecycle failure") as err:
+            await runtime._async_handle_stop(None)
+        assert err.value is failure

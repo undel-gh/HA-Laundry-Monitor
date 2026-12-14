@@ -79,7 +79,12 @@ from .source_units import normalized_current, normalized_power, state_as_float
 from .spin import ElectricalSpinCandidateDetector, SpinDetector
 from .spin_decision import SpinDecisionInputs, decide_spin_confirmation
 from .state_machine import LaundryStateMachine, TransitionStatus
-from .storage import LaundryStateStore, RuntimeSnapshot, select_recovery_state
+from .storage import (
+    LaundryStateStore,
+    RuntimeSnapshot,
+    SnapshotWriteError,
+    select_recovery_state,
+)
 
 _STARTABLE_STATES = (
     LaundryCycleState.IDLE,
@@ -492,7 +497,13 @@ class LaundryMonitorRuntime:
 
     async def _async_handle_stop(self, _event: Event) -> None:
         """Checkpoint this runtime during HA's STOP stage."""
-        await self.async_stop()
+        try:
+            await self.async_stop()
+        except SnapshotWriteError:
+            # Core does not await this listener directly. Report failure
+            # without an unobserved task exception or a competing retry.
+            # Explicit unload/remove barriers still propagate their error.
+            _LOGGER.error("Runtime snapshot final checkpoint failed during shutdown")
 
     async def async_stop(self) -> None:
         """Quiesce and await the final checkpoint's Store submission."""
