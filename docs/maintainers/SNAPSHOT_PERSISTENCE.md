@@ -152,8 +152,8 @@ data, and reads the final stored payload via a fresh Store object.
 | Three drained rising edges | 3 / 3 / 3 | 1 | 3 |
 | 64 rising edges, first lock held | 64 / 64 / 64 | 64 | 2 |
 
-These are **test hypotheses**, not measured results until exact-HEAD
-CI passes. _async_write_data dispatch counts are a logical backend
+These baseline hypotheses were confirmed by exact-HEAD CI and independent
+reproduction; see the accepted stage 1 evidence below. _async_write_data dispatch counts are a logical backend
 operation count under the test fixture, not a count of physical writes,
 fsyncs or Recorder database transactions. A real filesystem/executor
 measurement is a distinct follow-up if needed. No Recorder profiling,
@@ -182,3 +182,121 @@ vibration frequency.
    No schema, detector policy, entity/Recorder cadence, published tag or
    release changes. Keep #44 runtime decomposition and #57 typing
    separate. No field or release signoff.
+
+
+## Stage 1 accepted baseline
+
+[PR #65](https://github.com/undel-gh/HA-Laundry-Monitor/pull/65) reviewed
+HEAD `8ecfa35ee4432a56f454f3059e08deccaf5983b8`, merged
+`f9f29d1172a21222f4b0bc1a7fe8fcf512554bd1`, identical tree
+`d2a00858ff3993d842afcf8b7be05fce6d4dd6dc`.
+[Validate #682](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49255131049)
+and [actual-main #683](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49279835531)
+7/7 SUCCESS. Minimum 586 passed, line 2152/2206 (97.55%), branch 533/592
+(90.03%), seven unchanged advisory mypy findings (#57).
+[Archived reviewer report](https://github.com/undel-gh/HA-Laundry-Monitor/pull/65#issuecomment-7697542141)
+and [independent GitHub review](https://github.com/undel-gh/HA-Laundry-Monitor/pull/65#pullrequestreview-6329810540)
+reproduced the exact counts in the baseline table. CI asserts the counts;
+successful print output is captured. The independent doubled-save
+negative control detected six submissions instead of three and 128
+Store calls instead of 64. Reviewer experiments are attributed results,
+not author reruns or committed mutation harnesses.
+
+This establishes task backlog under a controlled blocked writer, not a
+field workload or disk-wear problem. Recorder and physical-media
+profiling are outside these probes. Recorder reacts to its own event and
+entity-state pipeline, so no change in Recorder transaction count follows
+from a Store dispatch count. No production change has been approved.
+
+## Stage 2 — Concurrency, lifecycle and disposition candidate
+
+Baseline is the accepted Stage 1 merge. The new
+[test_snapshot_lifecycle.py](../../tests/components/laundry_monitor/test_snapshot_lifecycle.py)
+characterizes seven scenarios using original integration and Store
+methods. No writer implementation is included. The following are
+**expected baseline observations pending exact-HEAD CI and review**.
+
+| Probe | Expected behavior |
+| --- | --- |
+| Two entries, busy writer, reload | Four requests before unload (A edge, B edge, A edge, A tracking change); fifth submission is the final unload checkpoint. Five Store submissions, two dispatches, both entries' evidence retained, A restored with laundry absent; no pending save tasks after drain |
+| Two entries, busy writer, remove | Same five submissions through final unload; sixth removes A, third dispatch persists removal. B intact; subsequent A source events do not resurrect A |
+| Cancelled lock waiter | Latest mapping updated before waiting; cancelling sole waiter leaves pending envelope. First dispatch persists old value, memory holds latest; another entry's save carries latest shared mapping |
+| Handled WriteError | Original Store catches injected WriteError at write boundary and logs it. Save returns; memory latest, fresh Store reads prior value. Next checkpoint for another entry persists latest mapping |
+| STOP-state, free writer | Two submissions while stopping, zero immediate dispatches, one final-write dispatch with both entries |
+| STOP-state, held writer | One preceding dispatch retains lock; two STOP submissions defer; final-write event waits for lock and dispatches latest shared mapping after release |
+| Mixed checkpoint sequence | Controlled heater conclusion, one vibration edge, explicit FINAL_SPIN/FINISHED transitions, mark-unloaded: five drained submissions and five dispatches. Non-concluding power reports do not persist |
+
+The gate calls through the real Store methods, pauses after a completed
+dispatch and before lock release, and records the whole shared mapping at
+submission and dispatch. The lifecycle tests exercise actual HA reload
+and remove APIs, not a simulated runtime replacement. Their final
+readback is through a new Store object. The cancellation probe cancels a
+lock waiter, not an executing filesystem write; it does not demonstrate
+rollback or safety of cancelling an executor operation. The WriteError
+probe injects a handled exception before the original write, not disk
+corruption or partial write recovery. The STOP-state probes use real
+Store handling of CoreState.stopping and FINAL_WRITE, but manually
+advance the Core state and fire FINAL_WRITE. They are **not full process
+shutdown tests** and do not exercise Core's timeout/cancellation stages,
+STOP listener ordering or power loss. Mixed checkpoints use a synthetic
+detector clock and explicit accepted transitions; they are not a field
+cycle replay or a measurement of real burst frequency. The test gate
+retains references to tasks, not a memory measurement.
+
+### Provisional design disposition
+
+Source analysis and accepted Stage 1 justify evaluating a bounded writer
+for task pressure and explicit lifecycle ownership, not claiming a
+disk-write reduction. Stage 2 probes are intended to establish the
+baseline invariants and failure boundaries before approving production
+changes. A no-change disposition remains valid if a candidate cannot
+preserve the important guarantees.
+
+Prefer evaluating one shared-store writer rather than N independent
+entry workers. The persisted file is shared, so the coalescing domain
+should match the Store. A candidate design must satisfy these rules:
+
+- Capture the existing RuntimeSnapshot at each checkpoint request
+  (including its evidence pruning), before any asynchronous boundary.
+  Do not defer capture to a timer. Preserve latest diagnostic mapping
+  visibility while writes are pending; do not make diagnostics a
+  durability indicator.
+- Maintain latest dirty data by entry, or a shared latest mapping with
+  monotonic revisions. At most one integration-owned writer in flight
+  and bounded pending state by entry count, not number of reports.
+  A newer checkpoint during I/O must remain dirty until handled. Preserve
+  ordering and entry isolation, including removal/tombstone semantics.
+- Start promptly when idle; while busy, replace redundant pending
+  checkpoints with latest complete data. No fixed 30-second delay,
+  intentional debounce or unapproved increase in loss window. Compare
+  dispatch boundaries, not only final snapshots; coalescing may remove
+  intermediate writes and must preserve retained heating/spin evidence.
+- Make graceful unload wait for a final checkpoint/barrier, and make
+  reload/removal safe against previous-entry-generation work. Do not
+  cancel a writer in the middle of an executor write simply to stop a
+  runtime. Establish explicit STOP/final-write behavior without assuming
+  normal config-entry unload. A full shutdown/timeout test remains an
+  implementation acceptance gate.
+- On unexpected exception or cancellation, define ownership/retry and
+  dirty-state disposition. Avoid tight retry loops and silent loss.
+  HA Store logs and swallows expected write errors; its public await
+  does not expose a durable-success result. Do not claim that a revision
+  barrier guarantees disk persistence, or add a retry scheme based on
+  private HA internals. Preserve existing behavior for handled errors
+  unless a separate justified contract is approved.
+- Keep storage schema, capture semantics, detector policy, entity
+  publication cadence, and release metadata unchanged. Reuse the
+  supported public Store API. Do not change atomic/serialization
+  options or introduce an additional persistence file.
+
+Compare candidate and baseline using identical workloads, including
+the accepted 64-edge stress case, concurrent entries and lifecycle
+fixtures. Separate requested checkpoints, allocated worker tasks,
+Store submissions, backend dispatches, final payload and time/order
+boundaries. The proposed bound is one shared writer plus latest pending
+per-entry state; the actual task/dispatch counts must be demonstrated.
+Full shutdown, interruption of active I/O, cancellation/error
+ownership, real-world frequency and physical-media/Recorder profiling
+remain explicitly unverified at this stage. No additional loss window,
+implementation or final Issue #39 acceptance is granted by this design
+assessment alone.
