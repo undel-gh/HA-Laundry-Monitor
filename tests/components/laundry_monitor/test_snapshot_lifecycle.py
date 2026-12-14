@@ -34,6 +34,7 @@ from custom_components.laundry_monitor.const import (
     DOMAIN,
     LaundryCycleState,
 )
+from custom_components.laundry_monitor.runtime import LaundryMonitorRuntime
 from custom_components.laundry_monitor.storage import (
     STORAGE_KEY,
     STORAGE_VERSION,
@@ -607,6 +608,9 @@ async def test_bounded_remove_quiesces_retained_runtime(
         assert runtime._stopping
         assert runtime._remove_source_listener is None
         assert runtime._remove_stop_listener is None
+        assert runtime._retired
+        # A late STOP call must not recreate the deleted snapshot.
+        await runtime.async_stop()
         runtime._schedule_snapshot_save()
         _edge(hass, "retained")
         await hass.async_block_till_done()
@@ -651,3 +655,253 @@ async def test_bounded_late_load_cannot_overwrite_latest_mapping(
         assert calls == 2
         assert await store.async_get("a") == latest
     assert (await _readback(hass))["a"] == latest.as_storage_dict()
+
+
+async def test_bounded_schedule_requires_loaded_store(
+    hass: HomeAssistant,
+) -> None:
+    """Reject a premature checkpoint without publishing or starting a writer."""
+    store = LaundryStateStore(hass)
+    with pytest.raises(RuntimeError, match="Snapshot store must be loaded"):
+        store.async_schedule_save("a", _snapshot())
+    assert store._revision == 0
+    assert store._writer is None
+    assert await store.async_get("a") is None
+
+
+async def test_bounded_absent_remove_waits_for_pending_revision(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Idempotent removal waits for existing dirty work without adding a write."""
+    store = LaundryStateStore(hass)
+    await store.async_load()
+    first = _snapshot()
+    latest = replace(first, laundry_present=False)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        waiter = None
+        try:
+            store.async_schedule_save("a", first)
+            await asyncio.wait_for(gate.first.wait(), timeout=10)
+            revision = store.async_schedule_save("a", latest)
+            waiter = asyncio.create_task(store.async_remove("missing"))
+            await asyncio.sleep(0)
+            assert not waiter.done()
+            assert store._revision == revision
+            assert len(gate.submissions) == 1
+        finally:
+            gate.release.set()
+            await hass.async_block_till_done()
+            if waiter is not None:
+                await asyncio.wait_for(waiter, timeout=10)
+        assert store._submitted_revision == revision
+        assert len(gate.tasks) == 1
+        assert len(gate.submissions) == len(gate.writes) == 2
+        await store.async_remove("missing")
+        assert store._revision == revision
+        assert len(gate.submissions) == 2
+    assert await _readback(hass) == {"a": latest.as_storage_dict()}
+
+
+async def test_bounded_quiesce_then_concurrent_stop(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Quiescence does not discharge the final checkpoint of a started runtime."""
+    entry = await _entry(hass, "quiesced")
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        runtime.async_quiesce()
+        runtime.async_quiesce()
+        assert runtime._stop_revision is None
+        assert runtime._remove_stop_listener is None
+        assert gate.requests == []
+        tasks = []
+        try:
+            tasks.append(asyncio.create_task(runtime.async_stop()))
+            await asyncio.wait_for(gate.first.wait(), timeout=10)
+            tasks.append(asyncio.create_task(runtime.async_stop()))
+            await asyncio.sleep(0)
+            assert all(not task.done() for task in tasks)
+            assert len(gate.requests) == len(gate.submissions) == 1
+        finally:
+            gate.release.set()
+            if tasks:
+                await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
+            await hass.async_block_till_done()
+        await runtime.async_stop()
+        assert len(gate.requests) == len(gate.writes) == 1
+        assert runtime._stop_revision == store._submitted_revision
+        assert (await _readback(hass))[entry.entry_id] == gate.requests[0][1]
+
+
+@pytest.mark.parametrize("during_restore", [False, True])
+async def test_bounded_quiesce_incomplete_start_preserves_snapshot(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    during_restore: bool,
+) -> None:
+    """A runtime stopped before startup completes cannot overwrite recovery."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Incomplete startup",
+        data={CONF_NAME: "Incomplete startup", CONF_POWER_SENSOR: "sensor.cold_power"},
+    )
+    hass.states.async_set("sensor.cold_power", "45")
+    store = LaundryStateStore(hass)
+    first = _snapshot()
+    await store.async_save(entry.entry_id, first)
+    runtime = LaundryMonitorRuntime(hass=hass, entry=entry, state_store=store)
+    revision = store._revision
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+    original_get = LaundryStateStore.async_get_for_recovery
+
+    async def get(instance, entry_id):
+        if instance is store:
+            waiting.set()
+            await release.wait()
+        return await original_get(instance, entry_id)
+
+    with monkeypatch.context() as probe:
+        probe.setattr(LaundryStateStore, "async_get_for_recovery", get)
+        start = None
+        try:
+            if during_restore:
+                start = asyncio.create_task(runtime.async_start())
+                await asyncio.wait_for(waiting.wait(), timeout=10)
+            runtime.async_quiesce()
+            await runtime.async_stop()
+        finally:
+            release.set()
+            if start is not None:
+                await asyncio.wait_for(start, timeout=10)
+        if not during_restore:
+            await runtime.async_start()
+        await runtime.async_stop()
+        assert runtime._stopping
+        assert not runtime._started
+        assert runtime._stop_revision is None
+        assert runtime._remove_source_listener is None
+        assert runtime._remove_source_report_listener is None
+        assert runtime._remove_stop_listener is None
+        assert store._revision == revision
+    assert (await _readback(hass))[entry.entry_id] == first.as_storage_dict()
+
+
+@pytest.mark.parametrize(
+    "other_entry", [False, True], ids=["last-entry", "other-entry"]
+)
+async def test_bounded_core_remove_after_writer_cancellation(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    other_entry: bool,
+) -> None:
+    """Characterize Core removal despite failure to persist the deletion."""
+    entry = await _entry(hass, "orphan")
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    # Keep a configured but unloaded entry in the second scenario. Its
+    # snapshot must not be mistaken for an orphan just because it is unloaded.
+    other = None
+    if other_entry:
+        other = await _entry(hass, "preserved")
+        assert await hass.config_entries.async_unload(other.entry_id)
+        await hass.async_block_till_done()
+    before = await _readback(hass)
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        try:
+            _edge(hass, "orphan")
+            await asyncio.wait_for(gate.first.wait(), timeout=10)
+            runtime.async_mark_unloaded()
+            await gate.wait_for_requests(2)
+            writer = store._writer
+            assert writer is not None
+            writer.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await writer
+            latest = await store.async_get(entry.entry_id)
+            assert latest is not None
+            assert latest.laundry_present is False
+            persisted = await _readback(hass)
+            assert persisted[entry.entry_id]["laundry_present"] is True
+
+            result = await hass.config_entries.async_remove(entry.entry_id)
+            await hass.async_block_till_done()
+            assert result["require_restart"] is True
+            assert hass.config_entries.async_get_entry(entry.entry_id) is None
+            assert await store.async_get(entry.entry_id) is None
+            assert runtime._retired
+            await runtime.async_stop()
+            runtime._schedule_snapshot_save()
+            _edge(hass, "orphan")
+            await hass.async_block_till_done()
+            assert len(gate.tasks) == len(gate.submissions) == len(gate.writes) == 1
+        finally:
+            gate.release.set()
+            await hass.async_block_till_done()
+
+    assert "Error calling entry remove callback" in caplog.text
+    # A fresh integration store reads the persisted orphan. This models
+    # loss of the singleton, not a complete HA process restart.
+    fresh = LaundryStateStore(hass)
+    orphan = await fresh.async_get(entry.entry_id)
+    assert orphan is not None
+    assert orphan.as_storage_dict() == persisted[entry.entry_id]
+    assert await _readback(hass) == persisted
+    if other is not None:
+        assert hass.config_entries.async_get_entry(other.entry_id) is other
+        assert persisted[other.entry_id] == before[other.entry_id]
+        preserved = await fresh.async_get(other.entry_id)
+        assert preserved is not None
+        assert preserved.as_storage_dict() == before[other.entry_id]
+    else:
+        assert set(persisted) == {entry.entry_id}
+
+
+async def test_bounded_retire_while_stop_waits(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retirement wins over an already captured, in-flight final checkpoint."""
+    entry = await _entry(hass, "retiring")
+    runtime = entry.runtime_data
+    store = runtime.state_store
+    with monkeypatch.context() as probe:
+        gate = WriteGate(probe, store)
+        stop = None
+        removal = None
+        try:
+            stop = asyncio.create_task(runtime.async_stop())
+            await asyncio.wait_for(gate.first.wait(), timeout=10)
+            revision = store._revision
+            removal = asyncio.create_task(async_remove_entry(hass, entry))
+            async with asyncio.timeout(10):
+                while not runtime._retired:
+                    await asyncio.sleep(0)
+            assert store._revision == revision + 1
+            assert await store.async_get(entry.entry_id) is None
+            await runtime.async_stop()
+            runtime._schedule_snapshot_save()
+            assert len(gate.requests) == 1
+            assert not stop.done()
+            assert not removal.done()
+        finally:
+            gate.release.set()
+            await hass.async_block_till_done()
+            if stop is not None:
+                await asyncio.wait_for(stop, timeout=10)
+            if removal is not None:
+                await asyncio.wait_for(removal, timeout=10)
+        assert len(gate.tasks) == 1
+        assert len(gate.submissions) == len(gate.writes) == 2
+        assert gate.writes[-1] == {}
+        assert await _readback(hass) == {}

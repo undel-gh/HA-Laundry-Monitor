@@ -141,7 +141,9 @@ class LaundryMonitorRuntime:
     finish_detector: FinishDetector = field(init=False)
     running_finish_detector: FinishDetector = field(init=False)
 
+    _started: bool = field(default=False, init=False)
     _stopping: bool = field(default=False, init=False)
+    _retired: bool = field(default=False, init=False)
     _stop_revision: int | None = field(default=None, init=False)
     _remove_stop_listener: Callable[[], None] | None = field(
         default=None,
@@ -405,8 +407,12 @@ class LaundryMonitorRuntime:
             self.entry.entry_id,
             self.name,
         )
+        if self._stopping:
+            return
         self._read_all_source_states()
         await self._async_restore_snapshot()
+        if self._stopping:
+            return
 
         if self.source_entity_ids:
             self._remove_source_listener = async_track_state_change_event(
@@ -435,6 +441,7 @@ class LaundryMonitorRuntime:
         self._remove_stop_listener = self.hass.bus.async_listen(
             EVENT_HOMEASSISTANT_STOP, self._async_handle_stop
         )
+        self._started = True
         _LOGGER.debug(
             "Laundry Monitor runtime ready for entry %s (%s): "
             "state=%s, power=%s, current=%s, door_open=%s, "
@@ -476,19 +483,29 @@ class LaundryMonitorRuntime:
         self._cancel_pending_power_unavailable("runtime stopping")
         self._cancel_cycle_statistics_updates()
 
+    @callback
+    def async_retire(self) -> None:
+        """Permanently disable checkpoints from a runtime being removed."""
+        self._retired = True
+        self.async_quiesce()
+
     async def _async_handle_stop(self, _event: Event) -> None:
         """Checkpoint this runtime during HA's STOP stage."""
         await self.async_stop()
 
     async def async_stop(self) -> None:
         """Quiesce and await the final checkpoint's Store submission."""
-        if not self._stopping:
-            self.async_quiesce()
+        self.async_quiesce()
+        # A quiesced, successfully started runtime still owes its final
+        # checkpoint. A retired or incompletely started runtime must not
+        # publish one: it could resurrect deleted data or overwrite recovery.
+        if self._retired or not self._started:
+            return
+        if self._stop_revision is None:
             self._stop_revision = self.state_store.async_schedule_save(
                 self.entry.entry_id, self._snapshot()
             )
-        if self._stop_revision is not None:
-            await self.state_store.async_wait_for_revision(self._stop_revision)
+        await self.state_store.async_wait_for_revision(self._stop_revision)
 
     def _snapshot(self) -> RuntimeSnapshot:
         """Return the persistable part of runtime state."""

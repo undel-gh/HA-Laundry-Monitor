@@ -77,6 +77,6 @@ async def async_remove_entry(
     # A failed platform unload can leave runtime_data alive. Stop its
     # checkpoint producers before removing the shared mapping entry.
     if (runtime := getattr(entry, "runtime_data", None)) is not None:
-        runtime.async_quiesce()
+        runtime.async_retire()
     store = _get_state_store(hass)
     await store.async_remove(entry.entry_id)
