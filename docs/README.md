@@ -24,6 +24,7 @@
 
 - [Release checklist (EN)](maintainers/RELEASE_CHECKLIST.en.md) — authoritative release procedure.
 - [Release checklist (RU)](maintainers/RELEASE_CHECKLIST.ru.md)
+- [Snapshot persistence investigation (EN)](maintainers/SNAPSHOT_PERSISTENCE.md) — task pressure, HA Store and lifecycle evidence.
 - [Runtime option contract (EN)](maintainers/OPTIONS.md) — effective settings and consumers.
 - [Static analysis and coverage (EN)](maintainers/STATIC_ANALYSIS.md) — maintainer checks and baseline procedure.
 - [Changelog](../CHANGELOG.md) and [GitHub Releases](https://github.com/undel-gh/HA-Laundry-Monitor/releases).
@@ -62,6 +63,7 @@ Run from the repository root after staging new Markdown files. The check reads t
 
 - [Контрольный список релиза (RU)](maintainers/RELEASE_CHECKLIST.ru.md)
 - [Контрольный список релиза (EN)](maintainers/RELEASE_CHECKLIST.en.md) — нормативная версия.
+- [Исследование сохранения snapshot (EN)](maintainers/SNAPSHOT_PERSISTENCE.md) — задачи сохранения, HA Store и lifecycle.
 - [Контракт настроек runtime (EN)](maintainers/OPTIONS.md) — параметры и их потребители.
 - [Статический анализ и покрытие (EN)](maintainers/STATIC_ANALYSIS.md) — проверки и воспроизводимый baseline.
 - [История изменений](../CHANGELOG.md) и [GitHub Releases](https://github.com/undel-gh/HA-Laundry-Monitor/releases).
