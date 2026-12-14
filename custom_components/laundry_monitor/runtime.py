@@ -544,9 +544,7 @@ class LaundryMonitorRuntime:
     def _schedule_snapshot_save(self) -> None:
         """Capture a checkpoint without allocating one task per request."""
         if not self._stopping:
-            self.state_store.async_schedule_save(
-                self.entry.entry_id, self._snapshot()
-            )
+            self.state_store.async_schedule_save(self.entry.entry_id, self._snapshot())
 
     async def _async_restore_snapshot(self) -> None:
         """Restore a snapshot using the configured recovery policy."""

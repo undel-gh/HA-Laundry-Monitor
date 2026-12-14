@@ -357,7 +357,6 @@ async def test_bounded_stopping_final_write(
         assert await _readback(hass) == expected
 
 
-
 async def test_bounded_mixed_checkpoints(
     hass: HomeAssistant,
     enable_custom_integrations: None,
