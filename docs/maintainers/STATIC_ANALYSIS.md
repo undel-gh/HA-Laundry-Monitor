@@ -4,7 +4,7 @@ This maintainer workflow supports [issue #42](https://github.com/undel-gh/HA-Lau
 
 ## Environment and required checks
 
-Use Python 3.14 and the same pinned tooling as the Validate workflow. Keep separate environments for each supported Core and fixture combination (minimum 2026.6.0, legacy 2026.10.4, current 2026.11.1). Never install both Home Assistant pytest fixture distributions in one environment. The required lint families E/W/F/I/UP and selected rules SIM102, SIM114, TRY004 are configured in `ruff.toml`; the workflow uses Ruff 0.16.8. Both lint and formatting are required within the existing `Ruff check` job. No CI step writes fixes back to the repository.
+Use Python 3.14 and the same pinned tooling as the Validate workflow. Keep separate environments for each supported Core and fixture combination (minimum 2026.6.0, legacy 2026.10.4, previous 2026.11.1, current 2026.12.2). Never install both Home Assistant pytest fixture distributions in one environment. The required lint families E/W/F/I/UP and selected rules SIM102, SIM114, TRY004 are configured in `ruff.toml`; the workflow uses Ruff 0.16.8. Both lint and formatting are required within the existing `Ruff check` job. No CI step writes fixes back to the repository.
 
 ```sh
 python -m pip install ruff==0.16.8 markdown-it-py==4.0.0

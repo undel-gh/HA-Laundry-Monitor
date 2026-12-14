@@ -401,6 +401,26 @@ class LaundryStateStore:
         self._data = stored if isinstance(stored, dict) else {}
         self._loaded = True
 
+    @callback
+    def async_prune_orphans(self) -> None:
+        """Publish removal of snapshots absent from the config entry registry.
+
+        Only an initialized store is eligible. Keep registered entries even
+        when disabled or unloaded. Use the same revision and writer policy
+        as every checkpoint; never bypass uncertain I/O or wait at setup.
+        """
+        if not self._loaded:
+            return
+        configured = {
+            entry.entry_id for entry in self._hass.config_entries.async_entries(DOMAIN)
+        }
+        orphan_ids = self._data.keys() - configured
+        if not orphan_ids:
+            return
+        for entry_id in orphan_ids:
+            del self._data[entry_id]
+        self._async_mark_dirty()
+
     async def async_get(self, entry_id: str) -> RuntimeSnapshot | None:
         """Return a validated snapshot without per-entry recovery logging."""
         return (await self.async_get_for_recovery(entry_id)).snapshot
@@ -492,6 +512,8 @@ class LaundryStateStore:
     async def async_wait_for_revision(self, revision: int) -> None:
         """Wait for Store submission, not a guarantee of disk durability."""
         while self._submitted_revision < revision:
+            # Every unsatisfied published revision normally has a writer.
+            # Keep the defensive guard for barrier/error reconciliation.
             if self._writer is not None:
                 self._async_observe_writer_done(self._writer)
             if self._write_error is not None:

@@ -44,6 +44,10 @@ async def async_setup_entry(
     entry.async_on_unload(runtime.async_quiesce)
     if not await runtime.async_start():
         raise ConfigEntryError("Laundry Monitor runtime startup was interrupted")
+    # A previous removal can leave an orphan on disk even though Core
+    # deleted its config entry. Reconcile only after successful recovery,
+    # using the full registry and the existing shared writer.
+    runtime.state_store.async_prune_orphans()
     await hass.config_entries.async_forward_entry_setups(
         entry,
         _PLATFORM_ENUMS,

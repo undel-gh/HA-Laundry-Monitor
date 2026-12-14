@@ -989,3 +989,105 @@ No new lint suppressions or gate changes. Stage 4b.3 must still decide
 final failure/recovery and orphan retention/cleanup, including last
 entry, and Stage 4c comparative/idle/multi-entry STOP acceptance.
 No final Issue #39 or release signoff.
+
+## Stage 4b.3 — Orphan cleanup and final failure policy candidate
+
+### Accepted predecessor and current Core
+
+PR #71 was maintainer-approved and merged at
+`2909bb00a6529c23af63c7f636f4655065f77215`.
+The four changed file blobs match reviewed HEAD
+`372fad28a1c0e1f1d0052e8e62e0ed24d5e982f6`; the
+[actual-main Validate #701](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49343912463)
+has seven successful jobs. The accepted first-dispatch scheduling interval,
+same-turn coalescing, pre-start retry, fixed STOP error log and defensive
+barrier guard are retained. The guard now has an invariant comment; no
+suppression or artificial coverage test is added.
+
+Core 2026.12.2 and matching official fixture package were published on
+2026-12-10. The
+[official fixture metadata](https://github.com/home-assistant/core/blob/2026.12.2/packages/pytest-homeassistant/pyproject.toml)
+pins pytest 9.2.0. Advance current to 2026.12.2 and retain 2026.11.1
+as the previous comparison environment, with minimum and legacy unchanged.
+All four full suites must pass the existing aggregate Tests gate.
+The prior official fixture's `MockStoreIO` seam is still present in
+[2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/packages/pytest-homeassistant/pytest_homeassistant/common.py);
+retain native interception and do not silently fall back to the adapter.
+
+### Failure and uncertain-I/O disposition
+
+The [2026.12.2 Store](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/helpers/storage.py)
+still awaits a FileStoreIO executor job under its asyncio write lock and
+catches SerializationError/WriteError. Cancellation of the awaiting Future
+does not prove thread completion; release of that lock is not an I/O fence.
+The public Store contract exposes neither a completion token for a cancelled
+worker nor a success acknowledgement for internally caught errors.
+Retain fail-closed for in-body cancellation for the lifetime of the shared
+store; no timer, retry, replacement Store, private executor inspection,
+file deletion or lock bypass is allowed as recovery. Only a genuine process
+restart excludes an old process's live executor from the new instance;
+dirty memory may be lost and previously submitted data may be stale.
+Do not confuse reload, unload, new config entry or test-fixture replacement
+with process restart. Pre-body cancellation and ordinary returned exceptions
+retain the accepted next-checkpoint retry policy; no autonomous retry loop.
+A barrier acknowledges a Store submission, never fsync or physical durability.
+STOP-specific fixed failure logging and explicit lifecycle error propagation
+remain unchanged. Core's swallowed errors remain a limitation, not success
+of physical persistence.
+
+### Registry-based orphan reconciliation
+
+The [2026.12.2 ConfigEntries implementation](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/config_entries.py)
+deletes a config entry before invoking its remove hook, whose ordinary
+exceptions Core logs. A failed hook or a swallowed Store write error can
+therefore leave a persisted orphan. A loaded runtime list is not the
+authority for removal.
+
+After successful runtime startup, inspect the complete domain registry
+(including disabled, ignored and unloaded entries), on the event loop,
+without an await between the registry snapshot and mapping mutation.
+Only keys absent from the registry are removed, without decoding or
+rewriting retained entries. An uninitialized or clean store is a no-op.
+Publish at most one dirty revision through the same shared bounded writer;
+do not block setup on its barrier or claim persistence success. If a
+writer is already busy, normal latest-mapping coalescing applies. If it is
+fail-closed, cleanup changes memory only and never dispatches competing I/O.
+An ordinary failure is retried only by a subsequent checkpoint, as before.
+Existing explicit removal quiesces/retires its runtime, removes the entry
+and waits on its revision; normal last-entry removal submits an empty
+mapping, not Store.async_remove. No change to snapshot format/version,
+detector policy, checkpoint cadence, or retention for registered entries.
+
+**Last-entry limitation / maintainer disposition:** when the final entry
+was deleted and persistence failed, no remaining config entry may activate
+this integration on restart. An orphan may therefore remain in the Store
+until a later successful activation (including creation of a new entry).
+A restart alone is not an automatic cleanup guarantee. Do not introduce
+an always-loaded HA component, global startup listener, tombstone store,
+private Core hook, or automatic deletion of the shared file to hide this
+limitation. For urgent offline cleanup with no configured Laundry Monitor
+entries, the administrator may stop HA completely, back up configuration,
+verify no process or integration instance is using the file, and remove
+only the integration's own `.storage/laundry_monitor.runtime` file before
+starting HA. Never do this while HA is running or when valid entries remain;
+do not modify the Core config entry registry. This manual procedure is
+not an automated retention guarantee. Acceptance of conditional cleanup
+and this last-entry limitation is required before merge. If immediate
+guaranteed deletion after failed I/O is required, a separate persistence
+architecture and durability assessment is necessary.
+
+### Regression evidence required
+
+New tests cover actual Core activation with an orphan alone or alongside
+disabled/unloaded entries, opaque retained fields, no-op behavior, cleanup
+during an in-flight checkpoint, adapter/native late-worker cancellation
+without bypass, and last-entry swallowed WriteError followed by controlled
+fresh activation. Seven additional parameterized cases are expected
+(635 total per Core); the previous full-Core removal/cancellation tests
+remain characterization gates. The fixture reactivation is not a process
+restart; the native gates hold before replacement, not mid-syscall.
+Exact candidate CI and two independent reviews must establish the results.
+No claim of power-loss safety, physical disk writes, fsync, process-exit
+recovery or guaranteed cleanup while the integration is absent.
+Stage 4c comparative/idle/multi-entry STOP and final Issue #39 acceptance
+remain required.
