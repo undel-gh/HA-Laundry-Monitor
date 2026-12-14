@@ -734,6 +734,25 @@ payload. All patches are scoped; the worker is released and its
 completion observed before exiting the scope, even after cancellation.
 The unsafe bypass is a negative control, never production behavior.
 
+Initial [Validate #695](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49323366255)
+reported 614 passed plus one teardown error on each Core. All five
+research case bodies passed, including the eager classification and
+stale overwrite assertions, but the eager STOP listener raised
+RuntimeError("Snapshot writer failed") from the cancelled executor
+Future and its task exception was not retrieved. The HA fixture
+correctly reported this as an error. The timeout case also logged an
+unretrieved STOP task exception. This is additional failure-path
+evidence, not a production correction or a green suite. The corrected
+research harness retains Core's actual STOP listener task by a scoped
+observer registered during entry setup, calls the original listener
+without catching its exception, and explicitly awaits that same task.
+Success must return normally; both failure modes must raise the exact
+RuntimeError chained to the writer's recorded CancelledError. Other
+exceptions are not accepted. No global exception handler or fixture
+error suppression is used. The existing thread/file/timeout assertions
+remain in force. Production STOP listener exception handling remains
+an explicit follow-up together with the eager scheduling risk.
+
 Limitations: this is real executor work and real file replacement
 on a temporary file, but the adapter substitutes native Store
 serialization/dispatch and its output path; no claim to have exercised

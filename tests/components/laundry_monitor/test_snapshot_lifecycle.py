@@ -1056,7 +1056,20 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
     mode: str,
 ) -> None:
     """Exercise actual Core shutdown with a held executor thread."""
-    entry = await _entry(hass, "timeout")
+    stop_tasks = []
+    original_stop = LaundryMonitorRuntime._async_handle_stop
+
+    async def observe_stop(runtime, event):
+        # Retain Core's real STOP listener task so its expected exception
+        # can be awaited explicitly instead of leaking into fixture teardown.
+        task = asyncio.current_task()
+        assert task is not None
+        stop_tasks.append(task)
+        await original_stop(runtime, event)
+
+    with monkeypatch.context() as observe:
+        observe.setattr(LaundryMonitorRuntime, "_async_handle_stop", observe_stop)
+        entry = await _entry(hass, "timeout")
     runtime = entry.runtime_data
     store = runtime.state_store
     eager = mode == "eager"
@@ -1098,6 +1111,19 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, on_final_write)
             await asyncio.wait_for(hass.async_stop(force=True), timeout=10)
 
+            assert len(stop_tasks) == 1
+            stop_task = stop_tasks[0]
+            assert stop_task.done()
+            if release_on_final_write:
+                await stop_task
+            else:
+                with pytest.raises(
+                    RuntimeError, match="^Snapshot writer failed$"
+                ) as err:
+                    await stop_task
+                assert err.value.__cause__ is store._write_error
+                assert isinstance(err.value.__cause__, asyncio.CancelledError)
+
             assert hass.state is CoreState.stopped
             assert final_write_seen
             assert cancelled_at_final_write is eager
@@ -1132,6 +1158,12 @@ async def test_bounded_core_shutdown_timeout_with_executor_write(
                     await store.async_wait_for_revision(revision)
         finally:
             await gate.drain()
+            # Retrieve the listener outcome even if an earlier assertion
+            # failed. The normal path above verifies its exact exception.
+            if stop_tasks:
+                await asyncio.wait_for(
+                    asyncio.gather(*stop_tasks, return_exceptions=True), timeout=10
+                )
 
         assert await gate.read() == gate.submissions[-1]
         assert gate.submissions[0][entry.entry_id]["laundry_present"] is True
