@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
+from homeassistant import const as ha_const
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -33,15 +34,22 @@ from .entity import LaundryMonitorEntity
 from .heating import HeatingState
 from .runtime import LaundryMonitorRuntime
 
+
+class _RatioUnits(Protocol):
+    """Read the percentage member of the optional Core ratio-unit namespace."""
+
+    PERCENTAGE: str
+
+
 # UnitOfRatio was introduced in Core 2026.7; HACS supports Core 2026.6+.
-# Preserve the enum on newer Core and use the equivalent legacy constant
-# on the minimum supported release.
+# Resolve the version-dependent attribute dynamically at this boundary,
+# with a typed member contract. Preserve the actual enum member.
 try:
-    from homeassistant.const import UnitOfRatio
-except ImportError:
-    _PERCENTAGE_UNIT = PERCENTAGE
+    _ratio_units: _RatioUnits = getattr(ha_const, "UnitOfRatio")
+except AttributeError:
+    _PERCENTAGE_UNIT: str = PERCENTAGE
 else:
-    _PERCENTAGE_UNIT = UnitOfRatio.PERCENTAGE
+    _PERCENTAGE_UNIT = _ratio_units.PERCENTAGE
 
 
 @dataclass(frozen=True, kw_only=True)

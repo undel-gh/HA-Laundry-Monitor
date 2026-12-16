@@ -283,3 +283,85 @@ sensor.py:40 attr-defined remains, without suppressions. Record
 actual coverage and advisory delta, not inferred success. CI and
 independent reproduction pending. Stage 3 remains separate; no
 schema, requirements, workflow, detector or release changes.
+
+### Stage 2 — accepted baseline
+
+[PR #75](https://github.com/undel-gh/HA-Laundry-Monitor/pull/75) merged
+at `2c547c6ca53d991dd480ffaf0ba9582d82a79d6d`. Exact-head
+[Validate #712](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49809434889)
+and actual-main
+[Validate #714](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49821953037)
+8/8 SUCCESS, 673 tests per Core. Minimum lines 2280/2329,
+branches 582/634, combined 2862/2963; two covered assignments added,
+uncovered counts unchanged. Both independent reviews reproduced
+168 storage/lifecycle cases on base and head and complete decode,
+invalid_fields and recovery equivalence with zero divergence.
+Review 1's False-truthiness and early-rejection negative controls
+were caught. Only sensor.py:40 attr-defined remains; Stage 2 accepted.
+Reviewer experiments attributed, not author local reruns.
+
+### Stage 3 — HA ratio-unit compatibility (candidate)
+
+Inspect the actual upstream const.py for all four pinned Core versions
+and the 2026.7 introduction boundary:
+
+| Core | UnitOfRatio | Legacy PERCENTAGE |
+| --- | --- | --- |
+| [2026.6.0](https://github.com/home-assistant/core/blob/2026.6.0/homeassistant/const.py) | absent | Final = "%" |
+| [2026.7.0](https://github.com/home-assistant/core/blob/2026.7.0/homeassistant/const.py) | StrEnum, PERCENTAGE = "%" | Final = UnitOfRatio.PERCENTAGE.value |
+| [2026.10.4](https://github.com/home-assistant/core/blob/2026.10.4/homeassistant/const.py) | same | same |
+| [2026.11.1](https://github.com/home-assistant/core/blob/2026.11.1/homeassistant/const.py) | same | same |
+| [2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/const.py) | same | same |
+
+The existing import guard is necessary on the minimum Core. A plain
+legacy string on newer Core would preserve equality but lose enum
+identity. A direct static import or attribute access cannot be
+resolved by mypy against 2026.6.0. Use a single private dynamic
+module-attribute lookup, with a structural Protocol exposing only
+PERCENTAGE: str. The dynamic lookup is an intentionally trusted
+version-dependent boundary, based on the verified upstream API;
+it is not a blanket widening to Any or a runtime protocol check.
+Keep the member object unchanged (StrEnum is a str subclass).
+Catch AttributeError only during lookup, which corresponds to the
+missing-class import fallback on supported Core; member access
+remains outside the handler. No fallback for a broken present
+namespace, no version hard-coding in production, cast or ignore.
+The minimum still uses the original PERCENTAGE object. No unit
+conversion, descriptor metadata, sensor calculation, HA minimum,
+release, schema, requirements, workflow or policy change.
+
+Add one version-aware metadata characterization test: actual minimum
+Core must lack UnitOfRatio and use the original legacy constant by
+identity; all newer pinned Cores must use the exact enum member,
+not just an equal string. Assert percent value on both branches.
+Version is used only in the test as an independent expectation.
+Do not simulate either branch by reloading the sensor module or
+patching global HA constants. Expected 674 tests per Core.
+
+For independent verification, copy only the candidate
+test_sensor_metadata.py to a disposable exact base checkout and run
+the same metadata tests on base and candidate in all four real Core
+environments. Compare complete sensor description metadata including
+unit type and identity relative to that environment, and verify
+unchanged sensor calculations. A negative control selecting the legacy
+constant unconditionally must fail the newer-Core identity test.
+Verify the exact missing-attribute diagnostic disappears on the
+minimum pin and run the same advisory mypy invocation on each newer
+pin (install mypy 1.19.1 in the disposable pinned environment, pip
+check before running). Record actual messages, including any
+version-specific findings, not just counts.
+
+```sh
+python -m pytest -q tests/components/laundry_monitor/test_sensor_metadata.py
+python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor
+```
+
+Required CI still uses the existing four-Core matrix; the automated
+mypy baseline remains minimum Core only and advisory. The newer-pin
+mypy assessment and base/head equivalence are independent review
+requirements, not claimed executed here. Explain actual coverage
+and advisory deltas (minimum covers the missing-attribute fallback,
+not the enum branch); do not add coverage exclusions or promote
+mypy. Final Issue #57 acceptance requires exact-head CI, two reviews,
+maintainer merge, actual-main verification and all three criteria.
+No release signoff or automatic 1.0.0 readiness claim.
