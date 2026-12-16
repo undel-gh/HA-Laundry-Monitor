@@ -34,6 +34,7 @@ from .entity import LaundryMonitorEntity
 from .heating import HeatingState
 from .runtime import LaundryMonitorRuntime
 
+
 class _RatioUnits(Protocol):
     """Read the percentage member of the optional Core ratio-unit namespace."""
 
