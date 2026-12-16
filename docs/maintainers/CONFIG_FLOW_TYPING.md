@@ -151,7 +151,7 @@ TypedDict to the new subtype or add device keys.
 
 #### Form schema: static module resolution vs runtime alias
 
-The two schema builders in config_flow.py:176 and :239 (check
+The two schema builders in config_flow.py:176 and :250 (check
 current line anchors on the implementation candidate) return
 vol.Schema objects. Three calls to async_show_form pass these
 schemas directly. On minimum Core the runtime and static
