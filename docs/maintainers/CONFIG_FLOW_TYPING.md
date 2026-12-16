@@ -1,0 +1,290 @@
+# Config flow cross-version typing research
+
+## Stage 1 — upstream API and typing baseline (candidate)
+
+Scope: [Issue #77](https://github.com/undel-gh/HA-Laundry-Monitor/issues/77),
+after accepted [Issue #57](https://github.com/undel-gh/HA-Laundry-Monitor/issues/57).
+This is a research-only disposition, not a proposed production fix.
+
+Accepted main `8e14540c63d1bf758c8972e9dd85c0785c424137`, tree
+`b74ac2c252d54518822911d41f2ec7bd4699ad48`, [Validate #717](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49835738424)
+8/8 SUCCESS; 674 tests per Core. Minimum coverage lines 2283/2332
+(97.90%), branches 582/634 (91.80%), combined 2865/2966 (96.59%);
+49 uncovered statements and 52 uncovered branches. Minimum mypy
+clean (21 source files). Both Stage 3 #57 reviewers independently
+identified four identical pre-existing config_flow diagnostics on
+each newer pin. Stage 1 reproduces the full messages on accepted
+main before considering changes.
+
+### Exact-main measurement
+
+Dedicated, unmerged evidence branch
+`research/config-flow-typing-77-probe`, commit
+`34abfe28847ec2d266b47218c9d20d37fde7aa45`, tree
+`dbe605d3d5d0ce7890d9e2875d07346fb7753211`.
+Its [temporary workflow](https://github.com/undel-gh/HA-Laundry-Monitor/blob/34abfe28847ec2d266b47218c9d20d37fde7aa45/.github/workflows/research-config-flow-77.yml)
+triggers only on its named evidence branch, explicitly checks out the
+accepted main SHA rather than the evidence commit, verifies tracked
+source identity before and after the probes, and does not change
+required gates or the production workflow. **Do not merge the
+evidence branch.** The Stage 1 review candidate contains only
+documentation. [Research run #1](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49837515666)
+completed all four research jobs successfully; this is successful
+measurement, not clean mypy on every pin.
+
+Python 3.14.10, mypy 1.19.1 (compiled), successful pip check on all
+four jobs. Existing Core/fixture requirement files unchanged.
+Distribution versions below were measured, not inferred from a
+runtime module's name or from a package declaration. Transitive
+environment dependencies are those resolved by the existing pinned
+requirements in this run; this is not a new fully hash-locked
+dependency set.
+
+| Core | Fixture | Pytest | Voluptuous dist. | Probatio dist. | Voluptuous-serialize dist. | Mypy | Job |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026.6.0 | PHACC 0.13.336 | 9.0.3 | 0.15.2 | absent | 2.7.0 | 0 | [minimum](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49837515666/job/153561864293) |
+| 2026.10.4 | PHACC 0.13.375 | 9.0.3 | 0.16.0 | 0.13.0 | absent | 4 | [legacy](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49837515666/job/153561864832) |
+| 2026.11.1 | pytest-homeassistant 2026.11.1 | 9.0.3 | 0.16.0 | 0.13.0 | absent | 4 | [previous](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49837515666/job/153561864464) |
+| 2026.12.2 | pytest-homeassistant 2026.12.2 | 9.2.0 | 0.16.0 | 0.13.0 | absent | 4 | [current](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49837515666/job/153561863544) |
+
+PHACC = pytest-homeassistant-custom-component. Imported Core and
+installed fixture versions confirmed; opposite fixture distribution
+absent on each pin. The probe imported Home Assistant before
+voluptuous, matching its application startup contract. The minimum
+mypy command exited 0 with:
+
+```text
+Success: no issues found in 21 source files
+```
+
+All three newer pins exited 1 with the same four complete diagnostic
+messages (timestamps removed; no other diagnostics):
+
+```text
+custom_components/laundry_monitor/config_flow.py:151: error: Incompatible types (expression has type "EntityFilterSelectorConfig", TypedDict item "filter" has type "EntityWithDeviceFilterSelectorConfig | list[EntityWithDeviceFilterSelectorConfig]")  [typeddict-item]
+custom_components/laundry_monitor/config_flow.py:646: error: Argument "data_schema" to "async_show_form" of "ConfigFlow" has incompatible type "voluptuous.schema_builder.Schema"; expected "probatio.schema.Schema | None"  [arg-type]
+custom_components/laundry_monitor/config_flow.py:679: error: Argument "data_schema" to "async_show_form" of "ConfigFlow" has incompatible type "voluptuous.schema_builder.Schema"; expected "probatio.schema.Schema | None"  [arg-type]
+custom_components/laundry_monitor/config_flow.py:769: error: Argument "data_schema" to "async_show_form" of "FlowHandler" has incompatible type "voluptuous.schema_builder.Schema"; expected "probatio.schema.Schema | None"  [arg-type]
+Found 4 errors in 1 file (checked 21 source files)
+```
+
+These are four distinct diagnostics across three pins, not twelve
+different defects. No evidence of runtime incompatibility is implied
+by these messages. The actual selector diagnostic is at construction
+of EntitySelectorConfig(filter=entity_filter), not the preceding
+device_class assignment (line 148).
+
+### Source investigation — two independent boundaries
+
+Official tag source inspection locates changes at stable-release
+boundaries. It does not claim the first introducing commit or
+prerelease.
+
+| Core | EntitySelectorConfig.filter type | HA installs voluptuous alias | FlowHandler.async_show_form data_schema |
+| --- | --- | --- | --- |
+| [2026.6.0](https://github.com/home-assistant/core/blob/2026.6.0/homeassistant/helpers/selector.py) | EntityFilterSelectorConfig or list thereof | no | vol.Schema or None |
+| [2026.7.0](https://github.com/home-assistant/core/blob/2026.7.0/homeassistant/helpers/selector.py) | same | no | vol.Schema or None |
+| [2026.8.0](https://github.com/home-assistant/core/blob/2026.8.0/homeassistant/helpers/selector.py) | EntityWithDeviceFilterSelectorConfig or list thereof | no | vol.Schema or None |
+| [2026.9.0](https://github.com/home-assistant/core/blob/2026.9.0/homeassistant/helpers/selector.py) | expanded filter type | yes | vol.Schema or None |
+| [2026.10.0](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/helpers/selector.py) | expanded filter type | yes | probatio.Schema or None |
+| [2026.10.4](https://github.com/home-assistant/core/blob/2026.10.4/homeassistant/helpers/selector.py) | expanded filter type | yes | probatio.Schema or None |
+| [2026.11.1](https://github.com/home-assistant/core/blob/2026.11.1/homeassistant/helpers/selector.py) | expanded filter type | yes | probatio.Schema or None |
+| [2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/helpers/selector.py) | expanded filter type | yes | probatio.Schema or None |
+
+Source witness paths:
+
+- Selector type boundary: 2026.7.0 and 2026.8.0 selector.py
+  (blobs `5936aadf2cd00214cf1a12e1ef871ed3b05d8454` and
+  `268cc67e849028ab3858902e9c6866f53192f118`).
+- Package initialization: [2026.8.0](https://github.com/home-assistant/core/blob/2026.8.0/homeassistant/__init__.py),
+  [2026.9.0](https://github.com/home-assistant/core/blob/2026.9.0/homeassistant/__init__.py),
+  [2026.10.0](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/__init__.py),
+  [2026.12.2](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/__init__.py).
+- Flow annotations: [2026.9.0](https://github.com/home-assistant/core/blob/2026.9.0/homeassistant/data_entry_flow.py)
+  (`deb8d5ae2226c8f0550debef784315f5aa5087b2`) and
+  [2026.10.0](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/data_entry_flow.py)
+  (`adcc791fb0714db74362c2500b621d9d8ac7468c`).
+- Declared dependency versions: [2026.6.0 pyproject](https://github.com/home-assistant/core/blob/2026.6.0/pyproject.toml),
+  [2026.9.0 pyproject](https://github.com/home-assistant/core/blob/2026.9.0/pyproject.toml),
+  [2026.10.4 pyproject](https://github.com/home-assistant/core/blob/2026.10.4/pyproject.toml),
+  [2026.11.1 pyproject](https://github.com/home-assistant/core/blob/2026.11.1/pyproject.toml),
+  [2026.12.2 pyproject](https://github.com/home-assistant/core/blob/2026.12.2/pyproject.toml).
+  2026.9.0 declares probatio 0.11.4; 2026.10.4 and newer pinned
+  tags declare probatio 0.13.0. The installed voluptuous 0.16.0
+  distribution on newer pins is distinct from the actual import
+  shim; do not infer direct upstream dependency declarations from
+  installed distribution metadata alone.
+
+#### Entity selector: typed dictionary expansion, not a device_class type change
+
+Before 2026.8, the filter accepts EntityFilterSelectorConfig or its
+list; from 2026.8 it accepts EntityWithDeviceFilterSelectorConfig
+or its list. The latter is a total=False TypedDict subclass adding
+optional device filtering. The original filter's domain and
+device_class remain str or list[str] on the inspected tags.
+2026.12.2 additionally supports capabilities in the common filter,
+which this integration does not use.
+
+Laundry Monitor constructs a separately typed base filter with domain
+and optional device_class, then passes it into EntitySelectorConfig.
+The base TypedDict is not statically interchangeable with its
+expanded subtype (the extra optional key affects structural TypedDict
+compatibility); the actual keys we provide remain valid on both.
+The newer runtime filter schema extends the old filter schema with
+optional device filtering. Both normalize filter/domain/device_class
+through list handling. The selector's call validation reads legacy
+top-level domain and include/exclude fields; do not overstate nested
+filter metadata as backend entity/device-class enforcement. Preserve
+the serialized nested filter used by the frontend and the existing
+actual runtime validation, not a new restriction policy.
+
+Stage 2 first candidate to evaluate: construct the common-key nested
+dictionary directly in the contextual EntitySelectorConfig filter
+type, avoiding a pre-typed old EntityFilterSelectorConfig variable
+or a static import of a class absent on minimum Core. Keep domain
+and device_class values unchanged, omit device_class only for None;
+do not normalize strings or lists manually. Whether contextual mypy
+inference works on both pinned type definitions remains to be tested
+on exact environments. A typed compatibility helper is a secondary
+option only if genuinely needed. Do not silently cast the old
+TypedDict to the new subtype or add device keys.
+
+#### Form schema: static module resolution vs runtime alias
+
+The two schema builders in config_flow.py:176 and :239 (check
+current line anchors on the implementation candidate) return
+vol.Schema objects. Three calls to async_show_form pass these
+schemas directly. On minimum Core the runtime and static
+annotation both resolve to voluptuous.schema_builder.Schema.
+Starting 2026.9, HA's package initializer calls
+probatio.compat.install_as_voluptuous before integrations import
+voluptuous, installing the compatibility module in sys.modules.
+The direct FlowHandler annotation changes to probatio.Schema in
+2026.10.
+
+Actual runtime introspection in run #1 established:
+
+| Pin | Imported vol module | vol.Schema | Resolved data_schema annotation |
+| --- | --- | --- | --- |
+| minimum | voluptuous | voluptuous.schema_builder.Schema | same class or None |
+| legacy | probatio._vol_shim | probatio.schema.Schema | same class or None |
+| previous | probatio._vol_shim | probatio.schema.Schema | same class or None |
+| current | probatio._vol_shim | probatio.schema.Schema | same class or None |
+
+On all three newer pins, `vol.Schema is probatio.Schema` returned
+True. In all four pins _config_schema(), _options_schema() and
+_options_schema(current_sensor_configured=True) return instances
+of the actual imported vol.Schema, with 9, 23 and 25 fields
+respectively. This is measured runtime type identity, not merely
+similar method names. It explains why static analysis of the
+installed voluptuous package and newer HA annotation produces
+three arg-type reports while runtime accepts the same object.
+Existing accepted full Core suites also pass. The run did not
+exercise every schema value or compare complete serialization;
+that remains implementation acceptance.
+
+Core form serialization uses
+[voluptuous_serialize.convert on 2026.6.0](https://github.com/home-assistant/core/blob/2026.6.0/homeassistant/helpers/data_entry_flow.py)
+and [probatio.to_field_list on 2026.10.4](https://github.com/home-assistant/core/blob/2026.10.4/homeassistant/helpers/data_entry_flow.py),
+both with HA custom_serializer. Current
+[2026.12.2 helper](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/helpers/data_entry_flow.py)
+adds visible conditions to serialized fields; current
+[data_entry_flow.py](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/data_entry_flow.py)
+validates via the supplied schema and strips hidden fields as
+appropriate. The integration does not introduce visibility markers.
+Different upstream serializers or normalization across versions are
+not proof of a candidate regression: compare exact base/head within
+each actual pin, including the actual HA flow serialization path.
+
+Stage 3 should assess narrow ways to express the true runtime
+schema compatibility at the call boundary. Preserve the existing
+vol imports/builders/markers, schema object and HA's own shim;
+avoid installing or forcing an alias, unconditional probatio
+imports on minimum, TYPE_CHECKING imports that cannot resolve on
+minimum, broad Any or global mypy suppression. A strictly scoped
+line-local arg-type disposition may be more accurate than a
+fictional common static class if a genuinely typed cross-version
+solution cannot be justified. Require evidence before choosing
+that exception; do not preapprove a suppression or alter the
+validation contract to manufacture clean typing. No migration to
+probatio solely for static analysis. A future HA minimum-version
+change or native schema migration is a separate project decision.
+
+### Characterization and acceptance design
+
+Existing [config-flow tests](../../tests/components/laundry_monitor/test_config_flow.py)
+cover user creation, power-only configuration, duplicate power,
+mandatory/optional markers, reconfigure hybrid vibration rejection,
+and text selector serialization/defaults.
+[Options-flow tests](../../tests/components/laundry_monitor/test_options_flow.py)
+cover defaults and saved values, cross-option constraints,
+hybrid/heating requirements, saving/reload, conditional current
+fields and option schema contract. These pass on accepted main,
+but neither suite alone constitutes a complete cross-version
+differential of all fields.
+
+Stage 2 characterization should capture serialized nested filter
+for string, list and absent device_class, optional power/current/
+door/vibration/leak/energy/switch selectors, exact normalized domain/
+device-class metadata and existing selector validation results.
+Use actual HA selector APIs. Negative controls: remove filter
+or omit device_class from a configured selector, move nested
+filter to legacy top-level keys, replace the list of door/opening
+classes with one value. Check that the added tests fail for actual
+contract regressions, not for incidental representation differences.
+
+Stage 3 compare all schema keys/ordering, marker class/requiredness,
+defaults, suggested values, selector metadata, validation output or
+exception details and serialized HA form field lists on the same
+base/head pin. Include initial and saved user/reconfigure/options
+forms, missing/invalid input, current configured/unconfigured,
+duplicate power, hybrid/heating constraints, actual entry data/
+options and update/reload/abort behavior. Compare wrapper behavior
+and schema identity where applicable. Use existing flow manager
+tests, not solely direct function calls. Choose negative controls
+against the actual candidate (e.g. losing suggested values,
+requiredness or error behavior). Preserve #40 option defaults,
+#45 calibration policy and #39 persistence architecture.
+
+Relevant upstream tests were located in
+[minimum selector tests](https://github.com/home-assistant/core/blob/2026.6.0/tests/helpers/test_selector.py),
+[current selector tests](https://github.com/home-assistant/core/blob/2026.12.2/tests/helpers/test_selector.py)
+and [current flow tests](https://github.com/home-assistant/core/blob/2026.12.2/tests/test_data_entry_flow.py);
+entity selector schema tests, form display/suggested values,
+serialization and hidden-field behavior. These are source witnesses,
+not upstream test executions.
+
+### Reproduction and stage disposition
+
+Use disposable exact main or candidate worktrees and independent
+Python 3.14 environments for each existing requirements file:
+
+```sh
+python -m pip install -r requirements_test_min.txt
+python -m pip install mypy==1.19.1
+python -m pip check
+python -m mypy --version
+python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor
+```
+
+Repeat separately with requirements_test_legacy.txt,
+requirements_test_previous.txt and requirements_test.txt; verify
+imported Core and fixture versions and both installed distributions
+and runtime schema identity, as in the evidence workflow. A mypy
+exit status 1 is recorded as diagnostics, not clean success; any
+tool/install failure must be distinguished. Never install both
+fixture distributions in the same environment. Existing full CI
+continues to measure minimum mypy advisory only.
+
+Stage 1 candidate is source and baseline research, documentation
+only. No production or test modification, no changed permanent
+workflow/requirements, no type suppressions. Expected exact-head
+existing CI 674 tests on each Core, same minimum coverage and
+advisory findings. Require two independent reviews, including
+reproduction of the precise baseline and source boundary findings,
+maintainer merge and actual-main verification before checking the
+first #77 criterion. Stage 2 selector and Stage 3 schema
+implementation candidates remain independent; Stage 4 final
+matrix-wide verification and disposition. No release signoff,
+minimum-version change or mypy promotion. A clean minimum is
+not yet a clean four-pin typing matrix.

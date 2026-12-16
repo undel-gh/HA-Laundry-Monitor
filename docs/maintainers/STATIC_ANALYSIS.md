@@ -365,3 +365,20 @@ not the enum branch); do not add coverage exclusions or promote
 mypy. Final Issue #57 acceptance requires exact-head CI, two reviews,
 maintainer merge, actual-main verification and all three criteria.
 No release signoff or automatic 1.0.0 readiness claim.
+
+### Stage 3 — accepted baseline and follow-up
+
+[PR #76](https://github.com/undel-gh/HA-Laundry-Monitor/pull/76) merged at
+`8e14540c63d1bf758c8972e9dd85c0785c424137`, [actual-main #717](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49835738424)
+8/8 SUCCESS, 674 tests per Core. All seven original minimum-pin
+#57 diagnostics resolved; mypy 1.19.1 clean in 21 source files.
+Two independent reviewers confirmed full metadata equivalence and
+real legacy/enum identity in all four environments. Four pre-existing
+newer-pin config_flow findings remain; see [Issue #77](https://github.com/undel-gh/HA-Laundry-Monitor/issues/77)
+and [cross-version config flow typing research](CONFIG_FLOW_TYPING.md).
+Advisory B009 at sensor.py:48:33 is intentional: static attribute
+autofix at the optional UnitOfRatio lookup would recreate the
+minimum-Core missing-attribute finding. Retain the single dynamic
+lookup, no noqa or required-gate change. Existing PYI025 and expanded
+TRY003 x6/TRY400 x2 and two TRY004 exceptions remain. Mypy stays
+advisory; #57 closure is not all-pin typing clearance or release signoff.
