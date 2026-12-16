@@ -1,5 +1,6 @@
 """Test snapshot validation and recovery policy."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -767,3 +768,124 @@ def test_numeric_decoders_preserve_boolean_rejection(
     with pytest.raises(ValueError):
         decoder(value)
     assert safe_decoder(value) is None
+
+
+@pytest.mark.parametrize("missing", [False, True], ids=["corrupt", "missing"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        ("cycle_state",),
+        ("last_transition_reason",),
+        ("laundry_present",),
+        ("cycle_state", "last_transition_reason"),
+        ("cycle_state", "laundry_present"),
+        ("last_transition_reason", "laundry_present"),
+        ("cycle_state", "last_transition_reason", "laundry_present"),
+    ],
+    ids=[
+        "state",
+        "reason",
+        "presence",
+        "state-reason",
+        "state-presence",
+        "reason-presence",
+        "all",
+    ],
+)
+def test_identity_rejection_collects_every_field_before_optional_decode(
+    fields: tuple[str, ...], missing: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject structural corruption in one pass, without decoding history."""
+    stored = _snapshot(LaundryCycleState.RUNNING).as_storage_dict()
+    corrupt = {
+        "cycle_state": {"private": "state"},
+        "last_transition_reason": "",
+        "laundry_present": 0,
+    }
+    for field in fields:
+        if missing:
+            stored.pop(field)
+        else:
+            stored[field] = corrupt[field]
+    stored["last_state_change"] = "private_optional_value"
+
+    def unexpected_decode(_value: object) -> None:
+        pytest.fail("Optional decoder reached after invalid identity")
+
+    monkeypatch.setattr(storage, "_optional_aware_datetime", unexpected_decode)
+    result = RuntimeSnapshot.decode_storage_dict(stored)
+    assert result.snapshot is None
+    assert result.invalid_fields == tuple(sorted(fields))
+    assert RuntimeSnapshot.from_storage_dict(stored) is None
+
+
+@pytest.mark.parametrize("present", [False, True])
+@pytest.mark.parametrize("reason", ["test", "   "], ids=["ordinary", "whitespace"])
+def test_validated_identity_preserves_exact_values(present: bool, reason: str) -> None:
+    """No coercion, trimming or truthiness rejection of valid identity."""
+    expected = replace(
+        _snapshot(LaundryCycleState.RUNNING),
+        laundry_present=present,
+        last_transition_reason=reason,
+    )
+    result = RuntimeSnapshot.decode_storage_dict(expected.as_storage_dict())
+    assert result.snapshot == expected
+    assert result.invalid_fields == ()
+    assert result.snapshot is not None
+    assert result.snapshot.cycle_state is LaundryCycleState.RUNNING
+    assert result.snapshot.laundry_present is present
+    assert result.snapshot.last_transition_reason == reason
+    assert RuntimeSnapshot.from_storage_dict(expected.as_storage_dict()) == expected
+
+
+def test_validated_identity_preserves_partial_recovery_and_field_evidence() -> None:
+    """Compare the whole decoded snapshot, not only the wrapper's result."""
+    original = replace(
+        _snapshot(LaundryCycleState.RUNNING),
+        laundry_present=False,
+        last_transition_reason="   ",
+    )
+    edge = datetime(2026, 7, 14, 11, 59, tzinfo=UTC)
+    stored = original.as_storage_dict()
+    stored.update(
+        last_state_change=None,
+        last_cycle_duration="2400.0",
+        last_cycle_energy="0.81",
+        last_cycle_energy_unit=" kWh ",
+        heating_not_seen=True,
+        heating_detector_version=1,
+        heating_power_threshold_w=True,
+        heating_confirmation_seconds=30,
+        heating_observation_seconds=300,
+        heating_max_source_age_seconds=30,
+        spin_evidence_timestamps=[edge.isoformat(), "private_invalid_edge"],
+    )
+    expected = replace(
+        original,
+        last_state_change=None,
+        last_cycle_duration=2400.0,
+        last_cycle_energy=0.81,
+        last_cycle_energy_unit="kWh",
+        heating_detector_version=1,
+        heating_confirmation_seconds=30,
+        heating_observation_seconds=300,
+        heating_max_source_age_seconds=30,
+        spin_evidence_timestamps=(edge,),
+    )
+    result = RuntimeSnapshot.decode_storage_dict(stored)
+    assert result.snapshot == expected
+    assert result.invalid_fields == (
+        "heating_power_threshold_w",
+        "last_state_change",
+        "spin_evidence_timestamps",
+    )
+    assert RuntimeSnapshot.from_storage_dict(stored) == expected
+    assert (
+        select_recovery_state(
+            expected,
+            door_open=False,
+            activity_detected=True,
+            vibration_active=True,
+        )
+        is LaundryCycleState.IDLE
+    )

@@ -158,13 +158,19 @@ class RuntimeSnapshot:
         except KeyError, TypeError, ValueError:
             invalid.add("cycle_state")
             cycle_state = None
-        reason = data.get("last_transition_reason")
-        laundry_present = data.get("laundry_present")
-        if not isinstance(reason, str) or not reason:
+        raw_reason: object = data.get("last_transition_reason")
+        raw_laundry_present: object = data.get("laundry_present")
+        reason = raw_reason if isinstance(raw_reason, str) and raw_reason else None
+        laundry_present = (
+            raw_laundry_present if isinstance(raw_laundry_present, bool) else None
+        )
+        if reason is None:
             invalid.add("last_transition_reason")
-        if not isinstance(laundry_present, bool):
+        if laundry_present is None:
             invalid.add("laundry_present")
-        if invalid:
+        # Reject only after collecting every invalid identity field. None is
+        # the invalid sentinel; False remains a valid laundry-present value.
+        if cycle_state is None or reason is None or laundry_present is None:
             return SnapshotReadResult(None, tuple(sorted(invalid)))
 
         try:

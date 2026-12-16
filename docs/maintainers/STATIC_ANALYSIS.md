@@ -216,3 +216,70 @@ Expected 654 tests per Core; no change to requirements, workflow,
 schema, release or the accepted #39 persistence policy. Issue #57
 remains open until all three dispositions complete review, merge and
 actual-main verification.
+
+### Stage 1 — accepted baseline
+
+[PR #74](https://github.com/undel-gh/HA-Laundry-Monitor/pull/74) merged
+at `d4756bf6eeaf5af5c6db1ad0c79d1c3fc0d5e16c`. Exact-head
+[Validate #710](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49790572218)
+and actual-main
+[Validate #711](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49806481895)
+8/8 SUCCESS, 654 tests per Core. Minimum lines 2278/2327,
+branches 582/634, combined 2860/2961; one covered statement removed
+and uncovered counts unchanged. Both independent reviews reproduced
+30 spin tests on base and head and full-record equivalence with zero
+divergence. Review 1's zero-threshold truthiness negative control was
+caught. Four exact mypy findings remain: storage.py:259/260/263
+arg-type and sensor.py:40 attr-defined. Stage 1 accepted; review
+experiments attributed, not author local reruns.
+
+### Stage 2 — validated snapshot narrowing (candidate)
+
+The identity-validation boundary in RuntimeSnapshot.decode_storage_dict
+already collects every invalid mandatory identity name before rejecting.
+Keep the enum conversion/exception handling and both dictionary reads
+in their original order. Use object-typed raw values and narrow each
+to a validated str or bool, or None as the invalid sentinel. The
+existing nonempty-string and strict bool predicates are preserved;
+whitespace-only strings and False remain valid and unmodified. Keep
+collecting the individual invalid names, then explicitly reject if any
+validated identity is None. At that point the invalid set contains
+only these three identity names, so this is equivalent to the prior
+set-truthiness rejection and provides mypy with direct control-flow
+narrowing. No cast, assert, ignore, new coercion or redundant decoder
+pass. Optional decoding still starts only after identity acceptance,
+including its existing error handling, partial degradation and sorted
+invalid_fields result. No changes to recovery, warning/privacy,
+storage version, serialization or the shared writer.
+
+Add 14 rejection combinations (each nonempty subset of the three
+mandatory identity fields, corrupt and missing variants), with an
+optional decoder tripwire; four valid false/true and nonempty reason
+cases including whitespace; one full partial-recovery witness with
+exact expected snapshot and invalid_fields. Existing tests unchanged.
+Expected 673 tests per Core. Review must replay the same candidate
+test_storage.py against exact base and head on the common minimum pin,
+and run the existing storage/HA Store integration and lifecycle tests.
+For disposable base reproduction, copy only the candidate
+test_storage.py into the exact base checkout, then run:
+
+```sh
+python -m pytest -q tests/components/laundry_monitor/test_storage.py
+python -m pytest -q tests/components/laundry_monitor/test_snapshot_lifecycle.py
+python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor
+```
+
+Compare complete SnapshotReadResult (snapshot including all fields
+and exact ordered invalid_fields), wrapper result and recovery
+disposition across identical valid/corrupt input batteries on actual
+base/head implementations. Include missing, null, wrong types,
+invalid enum, strict bool vs integer, empty/whitespace reason,
+combined identity corruption, timing/energy/heating/evidence
+corruption, legacy absence and decoder exceptions. Verify the
+structural rejection still precedes optional decoding, no data
+coercion or raw-value exposure and no changes to Store/lifecycle
+contracts. Confirm the three storage diagnostics disappear and only
+sensor.py:40 attr-defined remains, without suppressions. Record
+actual coverage and advisory delta, not inferred success. CI and
+independent reproduction pending. Stage 3 remains separate; no
+schema, requirements, workflow, detector or release changes.
