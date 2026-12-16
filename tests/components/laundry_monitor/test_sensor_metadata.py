@@ -1,5 +1,6 @@
 """Test Laundry Monitor sensor metadata."""
 
+from homeassistant import const as ha_const
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
@@ -42,3 +43,21 @@ def test_tracking_sensor_is_timestamp() -> None:
 
     assert description.key == "last_unloaded_at"
     assert description.device_class is SensorDeviceClass.TIMESTAMP
+
+
+def test_confidence_percentage_unit_preserves_core_api_identity() -> None:
+    """Check both real Core APIs via the supported version matrix."""
+    description = next(
+        item for item in SENSOR_DESCRIPTIONS if item.key == "final_spin_confidence"
+    )
+    unit = description.native_unit_of_measurement
+    core_version = tuple(int(part) for part in ha_const.__version__.split(".")[:2])
+
+    assert unit == "%"
+    if core_version < (2026, 7):
+        assert not hasattr(ha_const, "UnitOfRatio")
+        assert unit is PERCENTAGE
+    else:
+        # Equality alone cannot distinguish StrEnum from the legacy string.
+        assert unit is ha_const.UnitOfRatio.PERCENTAGE
+        assert isinstance(unit, ha_const.UnitOfRatio)
