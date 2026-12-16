@@ -1,0 +1,122 @@
+name: Config flow typing baseline research (temporary)
+on:
+  push:
+    branches:
+      - research/config-flow-typing-77-probe
+    paths:
+      - .github/workflows/research-config-flow-77.yml
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Research baseline (${{ matrix.pin }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pin: minimum
+            core: "2026.6.0"
+            fixture_dist: pytest-homeassistant-custom-component
+            fixture: "0.13.336"
+            requirements: requirements_test_min.txt
+          - pin: legacy
+            core: "2026.10.4"
+            fixture_dist: pytest-homeassistant-custom-component
+            fixture: "0.13.375"
+            requirements: requirements_test_legacy.txt
+          - pin: previous
+            core: "2026.11.1"
+            fixture_dist: pytest-homeassistant
+            fixture: "2026.11.1"
+            requirements: requirements_test_previous.txt
+          - pin: current
+            core: "2026.12.2"
+            fixture_dist: pytest-homeassistant
+            fixture: "2026.12.2"
+            requirements: requirements_test.txt
+    steps:
+      - name: Check out accepted exact main (not research commit)
+        uses: actions/checkout@v6
+        with:
+          ref: 8e14540c63d1bf758c8972e9dd85c0785c424137
+          persist-credentials: false
+
+      - name: Verify source identity
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "8e14540c63d1bf758c8972e9dd85c0785c424137"
+          git diff --exit-code
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install existing pinned requirements and mypy
+        run: |
+          python -m pip install -r ${{ matrix.requirements }}
+          python -m pip install mypy==1.19.1
+          python -m pip check
+
+      - name: Inspect installed and actual imported API
+        env:
+          EXPECTED_HA: ${{ matrix.core }}
+          EXPECTED_FIXTURE_DIST: ${{ matrix.fixture_dist }}
+          EXPECTED_FIXTURE: ${{ matrix.fixture }}
+        run: |
+          python - <<'PY'
+          import inspect
+          import os
+          import sys
+          import typing
+          from importlib import metadata
+          import homeassistant
+          from homeassistant.const import __version__
+          from homeassistant.data_entry_flow import FlowHandler
+          from homeassistant.helpers import selector
+          import voluptuous as vol
+          from custom_components.laundry_monitor.config_flow import _config_schema, _options_schema
+
+          print("Python:", sys.version)
+          print("HA module:", homeassistant.__file__)
+          assert __version__ == metadata.version("homeassistant") == os.environ["EXPECTED_HA"]
+          assert metadata.version(os.environ["EXPECTED_FIXTURE_DIST"]) == os.environ["EXPECTED_FIXTURE"]
+          assert metadata.version("mypy") == "1.19.1"
+          for name in ("homeassistant", "pytest-homeassistant-custom-component", "pytest-homeassistant", "voluptuous", "voluptuous-serialize", "probatio", "mypy", "pytest"):
+              try:
+                  print("Distribution", name, metadata.version(name))
+              except metadata.PackageNotFoundError:
+                  print("Distribution", name, "not installed")
+          print("vol module:", vol.__name__, vol.__file__)
+          print("vol.Schema:", vol.Schema)
+          try:
+              import probatio
+          except ImportError:
+              print("probatio import unavailable")
+          else:
+              print("probatio module:", probatio.__file__)
+              print("vol.Schema is probatio.Schema:", vol.Schema is probatio.Schema)
+          print("EntityFilterSelectorConfig:", typing.get_type_hints(selector.EntityFilterSelectorConfig))
+          print("EntitySelectorConfig filter:", typing.get_type_hints(selector.EntitySelectorConfig)["filter"])
+          print("EntitySelectorConfig filter keys:", selector.EntitySelectorConfig.__optional_keys__)
+          print("FlowHandler.async_show_form signature:", inspect.signature(FlowHandler.async_show_form))
+          print("Resolved data_schema hint:", typing.get_type_hints(FlowHandler.async_show_form)["data_schema"])
+          for name, schema in (("config", _config_schema()), ("options without current", _options_schema()), ("options with current", _options_schema(current_sensor_configured=True))):
+              print(name, "schema type:", type(schema), "is vol.Schema:", isinstance(schema, vol.Schema), "field count:", len(schema.schema))
+          PY
+
+      - name: Record verbatim advisory mypy baseline
+        run: |
+          python -m mypy --version
+          status=0
+          python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor || status=$?
+          echo "mypy exit status: $status"
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+
+      - name: Verify source still unchanged
+        run: |
+          test "$(git rev-parse HEAD)" = "8e14540c63d1bf758c8972e9dd85c0785c424137"
+          git diff --exit-code
