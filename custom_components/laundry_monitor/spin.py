@@ -251,14 +251,12 @@ class ElectricalSpinCandidateDetector:
         self.power_source_fresh = self._source_is_fresh(self._power_samples, now)
         self.current_source_fresh = self._source_is_fresh(self._current_samples, now)
 
-        power_ready = (
+        new_candidate = (
             self.power_threshold_w is not None
             and self.power_source_fresh
             and self.power_rolling_median is not None
             and self.power_coverage_seconds >= self.min_coverage_seconds
-        )
-        new_candidate = bool(
-            power_ready and self.power_rolling_median >= self.power_threshold_w
+            and self.power_rolling_median >= self.power_threshold_w
         )
 
         if (

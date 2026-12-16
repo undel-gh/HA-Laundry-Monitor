@@ -418,3 +418,104 @@ def test_same_value_update_refreshes_electrical_source() -> None:
     assert result.power_rolling_median == 150.0
     assert result.power_coverage_seconds == 30.0
     assert result.candidate is True
+
+
+@pytest.mark.parametrize(
+    ("threshold", "power", "elapsed", "fresh", "coverage", "candidate"),
+    [
+        pytest.param(None, 150.0, 20, True, 20.0, False, id="disabled"),
+        pytest.param(100.0, None, 20, False, 0.0, False, id="missing"),
+        pytest.param(100.0, 150.0, 0, True, 0.0, False, id="no-median"),
+        pytest.param(100.0, 150.0, 19, True, 19.0, False, id="low-coverage"),
+        pytest.param(100.0, 150.0, 31, False, 29.0, False, id="stale"),
+        pytest.param(100.0, 0.0, 20, True, 20.0, False, id="zero-power"),
+        pytest.param(100.0, 99.9, 20, True, 20.0, False, id="below"),
+        pytest.param(100.0, 100.0, 20, True, 20.0, True, id="equal"),
+        pytest.param(100.0, 100.1, 30, True, 30.0, True, id="fresh-boundary"),
+        pytest.param(0.0, 0.0, 20, True, 20.0, True, id="zero-threshold"),
+    ],
+)
+def test_power_candidate_readiness(
+    threshold: float | None,
+    power: float | None,
+    elapsed: int,
+    fresh: bool,
+    coverage: float,
+    candidate: bool,
+) -> None:
+    """Pin each guard and preserve zero as a configured numeric value."""
+    detector = ElectricalSpinCandidateDetector(
+        window_seconds=30,
+        min_coverage_seconds=20,
+        max_source_age_seconds=30,
+        power_threshold_w=threshold,
+        current_threshold_a=0.7,
+    )
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
+    detector.reset(now=start, power=power, current=1.1)
+    now = start + timedelta(seconds=elapsed)
+    result = detector.evaluate(
+        power=power,
+        current=1.1,
+        power_updated=False,
+        current_updated=False,
+        now=now,
+    )
+
+    assert result.power_source_fresh is fresh
+    assert result.power_coverage_seconds == coverage
+    assert result.power_rolling_median == (power if coverage else None)
+    assert result.candidate is candidate
+    assert result.candidate_since == (now if candidate else None)
+    assert result.current_corroborated is (True if 20 <= elapsed <= 30 else None)
+
+
+def test_power_candidate_repeated_evaluation_and_recovery() -> None:
+    """Keep candidate age on repeated reports, clear on loss, rearm on recovery."""
+    detector = ElectricalSpinCandidateDetector(
+        window_seconds=30,
+        min_coverage_seconds=20,
+        max_source_age_seconds=30,
+        power_threshold_w=119.9,
+        current_threshold_a=0.7,
+    )
+    start = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
+    detector.reset(now=start, power=119.9, current=0.0)
+    # elapsed, power, power updated, current, current updated, expected
+    # candidate age (seconds from start, or None), corroboration.
+    sequence = [
+        (19, 119.9, False, 0.0, False, None, None),
+        (20, 119.9, False, 0.0, False, 20, False),
+        (20, 119.9, False, 0.0, False, 20, False),
+        (25, 119.9, True, None, True, 20, None),
+        (30, 119.9, False, None, False, 20, None),
+        (31, None, True, 1.1, True, None, None),
+        (32, 119.9, True, 1.1, False, None, None),
+        (51, 119.9, False, 1.1, False, None, True),
+        (52, 119.9, False, 1.1, False, 52, True),
+        (62, 119.9, False, 1.1, False, 52, None),
+        (63, 119.9, False, 1.1, False, None, None),
+        (64, 119.9, True, None, True, 64, None),
+    ]
+    for (
+        elapsed,
+        power,
+        power_updated,
+        current,
+        current_updated,
+        since,
+        corroborated,
+    ) in sequence:
+        now = start + timedelta(seconds=elapsed)
+        result = detector.evaluate(
+            power=power,
+            current=current,
+            power_updated=power_updated,
+            current_updated=current_updated,
+            now=now,
+        )
+        assert result.candidate is (since is not None)
+        assert result.candidate_since == (
+            start + timedelta(seconds=since) if since is not None else None
+        )
+        assert result.current_corroborated is corroborated
