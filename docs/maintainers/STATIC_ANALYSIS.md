@@ -161,3 +161,58 @@ The original #42 acceptance criteria are addressed by the explicit pinned config
 ## Review and disposition
 
 Keep the baseline measurement separate from lint fixes, formatting changes and gate promotion. Capture results on the exact PR HEAD, review against the issue acceptance criteria, preserve stable required check names, and confirm the full supported matrix and independent review before merging. Record post-merge CI on the actual merge SHA. No runtime or release change is required for baseline measurement.
+
+## Issue #57 — residual typing dispositions
+
+### Stage 1 — electrical candidate narrowing (candidate)
+
+Accepted Issue #39 final baseline: main
+`e59ea4f3a4124dd523eb55357d24cf1b94890c6d`,
+[Validate #707](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49365077911)
+8/8 SUCCESS, 643 tests per Core across 2026.6.0 / 2026.10.4 /
+2026.11.1 / 2026.12.2. Minimum coverage lines 2279/2328,
+branches 582/634, combined 2861/2962. Seven exact mypy diagnostics:
+three spin.py operator, three storage.py arg-type and one sensor.py
+attr-defined. No new advisory findings after #39.
+
+Use three independent narrow dispositions for #57: electrical
+candidate, validated snapshot identities and HA unit compatibility.
+Stage 1 removes the intermediate power_ready boolean and keeps the
+threshold, freshness, median availability, coverage and comparison
+in one short-circuit expression, in their original order. Mypy can
+narrow the Optional values at the comparison. Both old and new
+expressions return bool for the declared numeric inputs. No casts,
+assertions, type ignores, threshold/default changes or modification to
+current corroboration, candidate_since, detector history or spin policy.
+The bool wrapper in the old expression is redundant for these boolean
+operands. Storage and sensor typing remain separate stages.
+
+Add ten power readiness cases (missing/disabled/stale/no median,
+coverage and threshold boundaries, zero threshold and zero sample)
+and one repeated evaluation/loss/recovery sequence with independent
+current corroboration. Existing test_spin cases remain unchanged.
+The new tests characterize the prior behavior as well as the candidate:
+run the same test file against both exact base and candidate
+spin.py on the common minimum pin. For an independent disposable
+checkout of base, copy only the candidate test_spin.py into the
+same test path, then run:
+
+```sh
+python -m pytest -q tests/components/laundry_monitor/test_spin.py
+python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor
+```
+
+Record exact base/head IDs and results, including the seven original
+diagnostics and the expected four remaining diagnostics at Stage 1.
+For differential verification, compare the complete
+ElectricalSpinEvaluation across identical time-ordered input
+sequences on exact base/head implementations, not merely final
+candidate booleans. Include absent thresholds, source loss, stale
+boundaries, zero, repeated evaluations and current independence.
+The additional tests are expected to pass on both implementations;
+their results and the exact diagnostic/coverage delta are pending
+pinned CI and independent reproduction. No new mandatory mypy gate.
+Expected 654 tests per Core; no change to requirements, workflow,
+schema, release or the accepted #39 persistence policy. Issue #57
+remains open until all three dispositions complete review, merge and
+actual-main verification.
