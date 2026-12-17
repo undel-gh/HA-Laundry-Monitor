@@ -640,9 +640,11 @@ class LaundryMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
                     data=user_input,
                 )
 
+        # Core >= 2026.10 annotates probatio.Schema; HA's voluptuous shim
+        # supplies that exact class. See CONFIG_FLOW_TYPING.md (#77).
         return self.async_show_form(
             step_id="user",
-            data_schema=_config_schema(user_input),
+            data_schema=_config_schema(user_input),  # type: ignore[arg-type]
             errors=errors,
         )
 
@@ -675,7 +677,7 @@ class LaundryMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_config_schema(
+            data_schema=_config_schema(  # type: ignore[arg-type]
                 user_input if user_input is not None else entry.data
             ),
             errors=errors,
@@ -765,7 +767,7 @@ class LaundryMonitorOptionsFlow(OptionsFlowWithReload):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=_options_schema(
+            data_schema=_options_schema(  # type: ignore[arg-type]
                 user_input if user_input is not None else self.config_entry.options,
                 current_sensor_configured=bool(
                     self.config_entry.data.get(CONF_CURRENT_SENSOR)

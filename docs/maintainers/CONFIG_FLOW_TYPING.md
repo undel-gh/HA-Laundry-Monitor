@@ -340,3 +340,81 @@ with any line shifts). Verify actual coverage/advisory delta;
 no required gate or schema migration. Exact-head full CI, separate
 four-pin evidence run and independent reviews required, then
 maintainer merge and actual-main verification before criterion 2.
+
+## Stage 2 — accepted baseline
+
+[PR #79](https://github.com/undel-gh/HA-Laundry-Monitor/pull/79) merged at
+`4ddc741ee3041e181dc0db4232005fb7fc6e9805`. [Validate #723](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50042791369)
+and [actual-main #724](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50057796258)
+8/8 SUCCESS, 679 tests per pin, coverage and advisory unchanged.
+Both independent reviews reproduced exact final base/head differential,
+negative controls and mypy 0/4/4/4 to 0/3/3/3. Review 2 additionally
+verified raw key order and production enum values. Only three
+schema arg-type diagnostics at 645/678/768 remain. Selector criterion
+accepted. Preserve dictionary insertion order explicitly in later probes.
+
+## Stage 3 — form schema typing disposition (candidate)
+
+The actual runtime objects already satisfy HA's form annotation on
+all four supported pins, as measured in Stage 1. No need to migrate
+schema builders or import probatio directly. The static installed
+voluptuous package is distinct from HA's runtime alias. The nominal
+types exposed to mypy are different despite actual class identity.
+
+Alternatives to evaluate in the evidence run:
+
+- Direct probatio import (including TYPE_CHECKING) cannot be resolved
+  on minimum, where the distribution is absent. A try/import fallback
+  does not give mypy version-dependent import resolution.
+- HA's public VolSchemaType from helpers.typing is a union, not the
+  exact Schema accepted by async_show_form: vol.Schema/All/Any on
+  minimum, probatio.Schema/All/Any on legacy/previous, additionally
+  Union on current. Broadening builders to this alias would not
+  express the actual required nominal class.
+- A generic callable adapter, unchecked Any, fabricated common
+  class, or cast of a partial FlowResult would conceal a larger
+  contract and add complexity solely for the checker.
+- add_suggested_values_to_schema also has the changed nominal
+  signature and constructs a new schema; do not call it merely
+  to obtain a static type or lose original object identity.
+
+The proposed bounded disposition is exactly three line-local
+type: ignore[arg-type] comments on data_schema builder arguments
+to async_show_form (user, reconfigure, options). Retain typed
+vol.Schema builders and all other argument checks. No global
+suppression, no unchecked Any or cast introduced. This is an
+explicit exception to the static nominal mismatch, not elimination
+of the underlying upstream annotation divergence. On minimum the
+comments are redundant; current advisory command does not enable
+warn-unused-ignores. If a stricter future gate enables that rule,
+revisit this compatibility exception rather than blanket-ignore
+unused diagnostics. Remove the exceptions when the supported
+static API is unified or the minimum changes in a separate decision.
+
+Require actual evidence of alternative failures before accepting
+the exception. Strip the three comments in a disposable copy and
+verify the precise original diagnostics return on newer pins.
+Compare production ASTs with type_comments disabled; no executable
+change is intended. Negative control: wrapping/copying the schema
+before passing it to HA must be detected by schema identity tests.
+
+Four new characterization cases exercise user, saved reconfigure,
+options without and with current. Capture original builders,
+then assert the real HA form returns that exact schema object and
+its type is the actual imported vol.Schema and a member of the
+resolved FlowHandler.async_show_form data_schema annotation.
+Verify complete ordered field names through actual HA serializer.
+Same tests must pass on exact base and candidate. Expected 683
+tests per Core.
+
+Compare full ordered records, preserving nested dictionary key
+order, marker class/default/suggested values, selector types and
+serialization, actual configuration/options validation outputs or
+exception classes/messages, and existing flow manager tests for
+create/reconfigure/error/update/reload behavior. Include both
+current configurations and saved/default forms. No claim that a
+clean output with bounded exceptions is a suppression-free typing
+baseline. Record actual complete diagnostics, exception inventory,
+coverage and advisory deltas. Keep mypy advisory; Stage 4 final
+verification separate. No runtime, schema, requirements, HA
+minimum, permanent workflow or release change.
