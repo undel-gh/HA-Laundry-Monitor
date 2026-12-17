@@ -1,0 +1,286 @@
+name: Final cumulative config flow verification (temporary)
+on:
+  push:
+    branches:
+      - research/final-config-flow-77-probe
+    paths:
+      - .github/workflows/research-final-config-flow-77.yml
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Cumulative config flow (${{ matrix.pin }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pin: minimum
+            core: "2026.6.0"
+            fixture_dist: pytest-homeassistant-custom-component
+            fixture: "0.13.336"
+            requirements: requirements_test_min.txt
+          - pin: legacy
+            core: "2026.10.4"
+            fixture_dist: pytest-homeassistant-custom-component
+            fixture: "0.13.375"
+            requirements: requirements_test_legacy.txt
+          - pin: previous
+            core: "2026.11.1"
+            fixture_dist: pytest-homeassistant
+            fixture: "2026.11.1"
+            requirements: requirements_test_previous.txt
+          - pin: current
+            core: "2026.12.2"
+            fixture_dist: pytest-homeassistant
+            fixture: "2026.12.2"
+            requirements: requirements_test.txt
+    steps:
+      - name: Check out exact candidate (not research commit)
+        uses: actions/checkout@v6
+        with:
+          ref: 74a76f0edcf0adffd9ef2d8a7eff344d3566d549
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify source identity
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "74a76f0edcf0adffd9ef2d8a7eff344d3566d549"
+          git diff --exit-code
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install existing pinned requirements and mypy
+        run: |
+          python -m pip install -r ${{ matrix.requirements }}
+          python -m pip install mypy==1.19.1
+          python -m pip check
+
+      - name: Verify actual versions
+        env:
+          EXPECTED_HA: ${{ matrix.core }}
+          EXPECTED_FIXTURE_DIST: ${{ matrix.fixture_dist }}
+          EXPECTED_FIXTURE: ${{ matrix.fixture }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          from importlib import metadata
+          from homeassistant.const import __version__
+          print(sys.version)
+          assert __version__ == metadata.version("homeassistant") == os.environ["EXPECTED_HA"]
+          assert metadata.version(os.environ["EXPECTED_FIXTURE_DIST"]) == os.environ["EXPECTED_FIXTURE"]
+          assert metadata.version("mypy") == "1.19.1"
+          for name in ("homeassistant", "mypy", "pytest", "voluptuous", "probatio"):
+              try:
+                  print(name, metadata.version(name))
+              except metadata.PackageNotFoundError:
+                  print(name, "not installed")
+          PY
+      - name: Verify cumulative production scope and create original baseline
+        run: |
+          git diff --exit-code ac96e6028fe6217e72ee1a094d2318390ca6d420 HEAD -- custom_components .github requirements_test_min.txt requirements_test_legacy.txt requirements_test_previous.txt requirements_test.txt
+          git worktree add --detach "$RUNNER_TEMP/schema-base" 8e14540c63d1bf758c8972e9dd85c0785c424137
+          test "$(git -C "$RUNNER_TEMP/schema-base" rev-parse HEAD)" = "8e14540c63d1bf758c8972e9dd85c0785c424137"
+          python - <<'PY'
+          import ast
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "schema-base"
+          current = Path("custom_components")
+          original = root / current
+          a = sorted(p.relative_to(original) for p in original.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+          b = sorted(p.relative_to(current) for p in current.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+          assert a == b
+          diff = [p for p in a if (original / p).read_bytes() != (current / p).read_bytes()]
+          assert diff == [Path("laundry_monitor/config_flow.py")], diff
+          path = diff[0]
+          base = (original / path).read_text()
+          head = (current / path).read_text()
+          tree = ast.parse(head, type_comments=True)
+          assert [(n.lineno, n.tag) for n in tree.type_ignores] == [(647, "[arg-type]"), (680, "[arg-type]"), (770, "[arg-type]")]
+          def other_nodes(source):
+              t = ast.parse(source)
+              t.body = [n for n in t.body if not (isinstance(n, ast.FunctionDef) and n.name == "_entity_selector")]
+              for n in t.body:
+                  if isinstance(n, ast.ImportFrom) and n.module == "homeassistant.helpers.selector":
+                      n.names = [a for a in n.names if a.name != "EntityFilterSelectorConfig"]
+              return ast.dump(t)
+          assert other_nodes(base) == other_nodes(head)
+          print("Only accepted contextual selector and three type-ignore comments; all other production bytes/AST unchanged")
+          PY
+          for file in test_config_flow.py test_form_schema_compat.py test_form_flow_acceptance.py; do
+            cp "tests/components/laundry_monitor/$file" "$RUNNER_TEMP/schema-base/tests/components/laundry_monitor/$file"
+          done
+      - name: Replay full candidate suite on original baseline and candidate
+        run: |
+          (cd "$RUNNER_TEMP/schema-base" && python -m pytest -q)
+          python -m pytest -q
+          (cd "$RUNNER_TEMP/schema-base" && python -m pytest --collect-only -q) > "$RUNNER_TEMP/base.ids"
+          python -m pytest --collect-only -q > "$RUNNER_TEMP/head.ids"
+          grep '::' "$RUNNER_TEMP/base.ids" > "$RUNNER_TEMP/base.testids"
+          grep '::' "$RUNNER_TEMP/head.ids" > "$RUNNER_TEMP/head.testids"
+          cmp "$RUNNER_TEMP/base.testids" "$RUNNER_TEMP/head.testids"
+          wc -l "$RUNNER_TEMP/head.testids"
+      - name: Compare ordered schema metadata and validation
+        env:
+          PYTHONHASHSEED: "0"
+        run: |
+          cat > "$RUNNER_TEMP/schema-probe.py" <<'PY'
+          import json
+          from typing import get_args, get_type_hints
+          from homeassistant.data_entry_flow import FlowHandler, FlowResultType
+          from homeassistant.helpers.data_entry_flow import FlowManagerIndexView
+          from homeassistant.const import CONF_NAME
+          import voluptuous as vol
+          from custom_components.laundry_monitor.config_flow import _config_schema, _options_schema
+          from custom_components.laundry_monitor.const import (
+              CONF_POWER_SENSOR, CONF_CURRENT_SENSOR, CONF_DOOR_SENSOR, CONF_VIBRATION_SENSOR,
+              CONF_LEAK_SENSOR, CONF_ENERGY_SENSOR, CONF_PLUG_SWITCH, CONF_TRACK_LAUNDRY,
+              CONF_CURRENT_ACTIVITY_THRESHOLD, CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
+              CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD, CONF_HEATING_POWER_THRESHOLD,
+              CONF_ACTIVITY_THRESHOLD, CONF_START_THRESHOLD, CONF_HYBRID_SPIN_ENABLED,
+          )
+          def type_name(value):
+              t = type(value)
+              return t.__module__ + "." + t.__qualname__
+          def path_component(part):
+              if isinstance(part, vol.Marker):
+                  return {"marker_type": type_name(part), "schema": part.schema}
+              return part
+          def outcome(fn, value):
+              try:
+                  return {"value": fn(value)}
+              except Exception as exc:
+                  return {"exception": type_name(exc), "message": str(exc),
+                          "errors": [(type_name(e), str(e), [path_component(p) for p in e.path]) for e in getattr(exc, "errors", [])]}
+          def metadata(schema):
+              assert type(schema) is vol.Schema
+              assert type(schema) in get_args(get_type_hints(FlowHandler.async_show_form)["data_schema"])
+              return {
+                  "type": type_name(schema),
+                  "markers": [
+                      {"key": marker.schema, "type": type_name(marker),
+                       "default": {"undefined": True} if marker.default is vol.UNDEFINED else {"value": marker.default()},
+                       "description": marker.description, "selector_type": type_name(selector),
+                       "selector": selector.serialize()}
+                      for marker, selector in schema.schema.items()
+                  ],
+                  "form": FlowManagerIndexView(None)._prepare_result_json(
+                      {"type": FlowResultType.FORM, "data_schema": schema}
+                  )["data_schema"],
+              }
+          saved = {
+              CONF_NAME: "Saved washer", CONF_POWER_SENSOR: "sensor.power",
+              CONF_CURRENT_SENSOR: "sensor.current", CONF_DOOR_SENSOR: "binary_sensor.door",
+              CONF_VIBRATION_SENSOR: "binary_sensor.vibration", CONF_LEAK_SENSOR: "binary_sensor.leak",
+              CONF_ENERGY_SENSOR: "sensor.energy", CONF_PLUG_SWITCH: "switch.plug",
+              CONF_TRACK_LAUNDRY: True,
+          }
+          config_inputs = [{}, {CONF_POWER_SENSOR: "sensor.power"}, saved,
+              {CONF_POWER_SENSOR: "invalid"}, {**saved, CONF_DOOR_SENSOR: "invalid"},
+              {**saved, CONF_TRACK_LAUNDRY: "bad"}, {**saved, CONF_POWER_SENSOR: None},
+              {**saved, CONF_POWER_SENSOR: "switch.other"}, {**saved, "unexpected": 1}]
+          for key in saved:
+              for value in (None, "", [], False, 0, "invalid"):
+                  config_inputs.append({**saved, key: value})
+          records = []
+          for name, schema in (("config-default", _config_schema()), ("config-saved", _config_schema(saved))):
+              records.append({"name": name, "metadata": metadata(schema),
+                              "validation": [outcome(schema, v) for v in config_inputs]})
+          for with_current in (False, True):
+              for saved_values in (False, True):
+                  defaults = _options_schema(current_sensor_configured=with_current)({})
+                  values = {**defaults, CONF_ACTIVITY_THRESHOLD: 4.5, CONF_START_THRESHOLD: 12.5,
+                            CONF_ELECTRICAL_SPIN_POWER_THRESHOLD: 119.9, CONF_HEATING_POWER_THRESHOLD: 1000.0,
+                            CONF_HYBRID_SPIN_ENABLED: False}
+                  if with_current:
+                      values.update({CONF_CURRENT_ACTIVITY_THRESHOLD: 0.2, CONF_ELECTRICAL_SPIN_CURRENT_THRESHOLD: 0.7})
+                  schema = _options_schema(values if saved_values else None, current_sensor_configured=with_current)
+                  cases = [{}, defaults, values, {**defaults, "unexpected": 1}]
+                  for marker, selector in schema.schema.items():
+                      key = marker.schema
+                      config = selector.serialize()["selector"]
+                      vals = [None, "", [], False, 0, "bad"]
+                      if "number" in config:
+                          num = config["number"]
+                          vals += [num["min"], num["max"], num["min"] - 1, num["max"] + 1]
+                      for v in vals:
+                          cases.append({**defaults, key: v})
+                  records.append({"name": f"options-{with_current}-{saved_values}", "metadata": metadata(schema),
+                                  "validation": [outcome(schema, v) for v in cases]})
+          from custom_components.laundry_monitor.config_flow import _entity_selector
+          for domain in ("sensor", "binary_sensor", "switch"):
+              for device_class in (None, "power", ["door", "opening"], [], ""):
+                  selector = _entity_selector(domain=domain, device_class=device_class)
+                  records.append({
+                      "name": f"selector:{domain}:{device_class!r}",
+                      "metadata": selector.serialize(),
+                      "validation": [outcome(selector, v) for v in ("sensor.power", "switch.plug", "not an entity id", "", 0, None, [], ["sensor.power"])],
+                  })
+          # No sort_keys: preserve raw nested dictionary insertion order as well as arrays.
+          print(json.dumps(records, ensure_ascii=True))
+          PY
+          (cd "$RUNNER_TEMP/schema-base" && PYTHONPATH="$PWD" python "$RUNNER_TEMP/schema-probe.py") > "$RUNNER_TEMP/base.json"
+          PYTHONPATH="$PWD" python "$RUNNER_TEMP/schema-probe.py" > "$RUNNER_TEMP/head.json"
+          cmp "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
+          sha256sum "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); print("Matched forms:",len(r),"validation outcomes:",sum(len(x["validation"]) for x in r))' "$RUNNER_TEMP/head.json"
+      - name: Measure cumulative mypy and stricter advisory inventory
+        env:
+          EXPECTED_HA: ${{ matrix.core }}
+        run: |
+          python -m mypy --version
+          (cd "$RUNNER_TEMP/schema-base" && python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor) > "$RUNNER_TEMP/base.mypy" 2>&1 || test "$?" = 1
+          cat "$RUNNER_TEMP/base.mypy"
+          python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor
+          python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes --warn-unused-ignores custom_components/laundry_monitor > "$RUNNER_TEMP/strict.mypy" 2>&1 || test "$?" = 1
+          cat "$RUNNER_TEMP/strict.mypy"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          minimum = os.environ["EXPECTED_HA"] == "2026.6.0"
+          before = [l for l in (root / "base.mypy").read_text().splitlines() if ": error:" in l]
+          strict = [l for l in (root / "strict.mypy").read_text().splitlines() if ": error:" in l]
+          assert len(before) == (0 if minimum else 4)
+          assert len(strict) == (3 if minimum else 0)
+          assert all("[unused-ignore]" in l for l in strict)
+          if before:
+              assert sum("[typeddict-item]" in l for l in before) == 1
+              assert sum("[arg-type]" in l for l in before) == 3
+          PY
+      - name: Negative controls for reconfigure contract
+        if: matrix.pin == 'minimum' || matrix.pin == 'current'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          path = Path("custom_components/laundry_monitor/config_flow.py")
+          source = path.read_text()
+          controls = {
+              "force-unchanged-reload": ("reload_even_if_entry_is_unchanged=False", "reload_even_if_entry_is_unchanged=True"),
+              "lose-own-entry-exclusion": ("exclude_entry_id=entry.entry_id", "exclude_entry_id=None"),
+          }
+          try:
+              for name, (old, new) in controls.items():
+                  assert source.count(old) == 1
+                  path.write_text(source.replace(old, new))
+                  r = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/components/laundry_monitor/test_form_flow_acceptance.py", "-k", "reconfigure_update_reload_contract"], capture_output=True, text=True)
+                  print(name, "exit", r.returncode, r.stdout, r.stderr, flush=True)
+                  assert r.returncode == 1 and "1 failed" in r.stdout, name
+          finally:
+              path.write_text(source)
+          PY
+      - name: Verify candidate unchanged and clean disposable base
+        run: |
+          test "$(git rev-parse HEAD)" = "74a76f0edcf0adffd9ef2d8a7eff344d3566d549"
+          git diff --exit-code
+          git worktree remove --force "$RUNNER_TEMP/schema-base"
