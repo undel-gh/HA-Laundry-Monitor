@@ -10,7 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.data_entry_flow import FlowManagerIndexView
 
-from custom_components.laundry_monitor.config_flow import _config_schema, _entity_selector
+from custom_components.laundry_monitor.config_flow import (
+    _config_schema,
+    _entity_selector,
+)
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
