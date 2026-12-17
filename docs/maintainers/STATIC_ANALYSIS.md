@@ -399,3 +399,13 @@ zero with suppression-free typing or stricter-policy clearance.
 Revisit on upstream/minimum/policy changes and edits to those
 expressions. Stage 4 verifies the cumulative result; no required
 gate promotion, release signoff or automatic 1.0.0 readiness claim.
+
+Stage 4 measured cumulative [research run #2](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50081283815)
+confirms original 0/4/4/4 to final advisory 0/0/0/0; separate
+warn-unused-ignores inventory 3/0/0/0. Three exact local arg-type
+exceptions remain; one selector finding resolved without suppression.
+689 tests on each Core; line coverage 97.98%, branch 92.11% at
+initial verification candidate, two additional covered statements
+and two branch paths. See CONFIG_FLOW_TYPING.md for full measured
+witnesses. Final acceptance awaits reviews/actual-main, not a
+policy promotion.

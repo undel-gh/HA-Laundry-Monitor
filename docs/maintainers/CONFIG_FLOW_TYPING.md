@@ -495,3 +495,79 @@ remaining two criteria and closing #77. Record actual measured
 Python patch versions; existing requirements are not a fully
 hash-locked transitive environment. Evidence workflows remain
 separate and not for merge. No release signoff or mypy promotion.
+
+### Measured cumulative result — 2026-12-17
+
+[Validate #727](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50080714581)
+8/8 SUCCESS on initial verification candidate
+`74a76f0edcf0adffd9ef2d8a7eff344d3566d549`, 689 passed per pin. Minimum
+coverage: lines 2285/2332 (97.98%), branches 584/634 (92.11%),
+combined 2869/2966 (96.73%); 47 missed statements and 50 missed
+branches. Newly covered config_flow.py:664/671 and two branch
+paths; :588 remains uncovered. No production change or exclusion.
+Advisory B009/PYI025, TRY003 x6, TRY400 x2 and two existing TRY004
+exceptions unchanged. Required Ruff/format clean (62 Python files).
+
+[Corrected cumulative research run #2](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50081283815)
+4/4 SUCCESS. Temporary evidence commit
+`8adef472b7064a546532aabbda636fcdbd13b939`, tree
+`3ab020e2b75166fb0848dd0c90ee357b890690b3`, checks out the
+above initial verification candidate and exact original baseline.
+Evidence branch is not for merge. Python 3.14.10 on minimum/previous,
+3.14.11 on legacy/current; mypy 1.19.1, pip check successful on all.
+The [initial run #1](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50080871728)
+passed all eight full suites but failed raw test collection output
+comparison. Corrected probe fixes hash seed and compares sorted,
+unique exact test IDs, not collection order. This does not sort
+schema/selector dictionaries. Initial run excluded from final
+full-matrix evidence; no candidate code or test correction.
+
+All four original-baseline and candidate full suites, with candidate
+characterization files copied to the disposable baseline, passed
+689 each; 689 unique test IDs identical per pin. Relative to the
+original suite of 674 tests, the added cases are 5 + 4 + 6 = 15.
+Only config_flow.py differs in the cumulative production tree:
+Stage 2 contextual filter and Stage 3 typing comments. Whole
+remaining production file bytes/AST unchanged. Direct comparison
+of exact source across stages verified the approved transformations.
+All six new flow cases pass on original baseline and candidate.
+They exercise actual HA flow manager and loaded runtime rather than
+mocking reload; do not claim a separate serialized end-to-end
+trace comparison.
+
+Per pin 21 ordered records (six schemas and fifteen selectors,
+not 21 forms), 1,206 validation outcomes (126 config, 960 options,
+120 selector). Same-pin JSON byte-identical with raw nested
+key/field order, marker types/defaults/suggestions and error paths.
+SHA256 minimum
+`de8623a614873673b8d0f32e3bd8c9d689f44c697ff8d23f806f73f2ee4f30dc`,
+each newer pin
+`90963e0ff3145845cd391f1f71195e049fb31820e346cc1bd149330fd0973c4f`.
+Both disposable reconfigure negative controls (force reload on
+unchanged entry, lose own-entry exclusion) each trigger one failure
+on minimum/current, restored clean. Stage 2 selector and Stage 3
+schema identity negative controls remain separately recorded and
+reviewed; cumulative production unchanged since accepted Stage 3.
+
+| Core | Original mypy | Stage 2 | Final advisory | Final with warn-unused-ignores |
+| --- | --- | --- | --- | --- |
+| 2026.6.0 | 0 | 0 | 0 | 3 unused-ignore |
+| 2026.10.4 | 4 | 3 | 0 | 0 |
+| 2026.11.1 | 4 | 3 | 0 | 0 |
+| 2026.12.2 | 4 | 3 | 0 | 0 |
+
+Original newer-pin diagnostics match the full Stage 1 messages.
+Stage 3 strip/restore witness remains applicable to the unchanged
+production file: exactly three local arg-type exceptions at
+647/680/770, necessary only on newer pins. The strict additional
+command measures three unused-ignore messages on minimum at those
+exact lines, no findings on the other pins. This is measured debt,
+not an enabled policy. Preserve the existing advisory invocation.
+All four original issues dispositioned (one actual typing refactor,
+three bounded exceptions), no unexplained findings under the
+current command. No suppression-free or strict-gate clearance.
+
+This documentation-only evidence update does not modify measured
+production or tests. Exact final documentation HEAD CI, two
+independent reviews and maintainer merge/actual-main acceptance
+remain required before closing Issue #77. No release signoff.
