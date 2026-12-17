@@ -418,3 +418,156 @@ baseline. Record actual complete diagnostics, exception inventory,
 coverage and advisory deltas. Keep mypy advisory; Stage 4 final
 verification separate. No runtime, schema, requirements, HA
 minimum, permanent workflow or release change.
+
+## Stage 3 — accepted baseline
+
+[PR #80](https://github.com/undel-gh/HA-Laundry-Monitor/pull/80) merged at
+`ac96e6028fe6217e72ee1a094d2318390ca6d420`. [Validate #725](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50059312010)
+and [actual-main #726](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50078789445)
+8/8 SUCCESS, 683 tests per pin. Two independent reviews and
+[corrected research run #2](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50060088706)
+confirmed executable AST parity and same-pin ordered equivalence
+of six schemas and 1,086 validation outcomes per pin; exact schema
+object identity; all tested alternative static approaches failed
+at least one supported pin. Three explicitly bounded arg-type
+exceptions accepted at config_flow.py:647/680/770. Stage 3 criterion
+satisfied. Review 1 additionally measured warn-unused-ignores on
+minimum (three unused-ignore findings) and current (zero).
+No stricter gate change. Initial evidence run #1 excluded from final
+matrix due to probe-only JSON serialization of a voluptuous marker
+in the error path, corrected on the separate evidence branch.
+
+## Stage 4 — cumulative verification (candidate)
+
+Original Issue #77 production baseline
+`8e14540c63d1bf758c8972e9dd85c0785c424137`
+(accepted #57, before research-only #78); Stage 4 base
+`ac96e6028fe6217e72ee1a094d2318390ca6d420` (accepted #80). Candidate changes tests
+and maintainer documentation only, no production or permanent
+workflow/requirements changes. Compare cumulative production delta:
+contextual entity filter constructor from #79, and comments only
+from #80. All other production paths unchanged.
+
+Six additional real flow characterization cases: changed/unchanged
+reconfigure and duplicate-then-correct reconfigure (loaded runtime,
+entry data/title/options, successful abort reason, no reload when
+unchanged or rejected, actual replacement when changed), malformed
+user input rejected by HA before entry creation and successful retry,
+options rejection/correction without and with current sensor (saved
+values on error, entry/runtime unchanged on rejection, new options
+and actual reload on correction). Expected 689 tests per Core.
+Existing config/options/identity tests remain untouched. Re-run
+all candidate flow tests on exact original baseline in disposable
+worktrees, including the Stage 2/3 characterization files. Compare
+complete test-ID inventory and full suites on both sides. Check
+ordered cumulative form/validation differential as in Stage 3,
+plus selector metadata and validation from Stage 2. Compare within
+each actual pin, not across upstream versions. Preserve raw key
+order, marker defaults/suggestions, error paths and field order.
+Negative controls include forced reload on unchanged reconfigure
+and loss of own-entry exclusion; restore all temporary mutations.
+
+### Final exception inventory (candidate)
+
+Under existing advisory mypy 1.19.1 invocation, original minimum
+0 and newer 4 each; Stage 2 minimum 0/newer 3 each; Stage 3
+reported 0 on each pin. One diagnostic removed by contextual typing;
+three nominal mismatches explicitly dispositioned, not eliminated.
+Exactly three `type: ignore[arg-type]` comments, at the three
+`async_show_form(data_schema=...)` boundaries. No new broad
+suppression, cast or unchecked bridge. On minimum the comments are
+redundant. Removing all three must recover exact original Stage 2
+arg-type messages (line anchors may shift if rationale remains).
+Measure warn-unused-ignores separately on every pin; expected
+three on minimum, zero on newer. This is advisory research only,
+not a new gate. Re-check each expression when edited (ignore also
+covers other arg-type diagnostics on that line), on Core pin bumps,
+minimum-version changes, upstream alias/annotation changes or
+stricter mypy policy. Remove only when justified by actual cross-pin
+evidence. Private HA serializer remains test-only; revisit at pin
+bumps. Preserve intentional B009, existing PYI025 and expanded TRY
+advisory inventories. No suppression-free clearance claim.
+
+Stage 4 acceptance requires full cumulative same-pin measurement,
+existing CI on exact candidate, independent review of two reports,
+maintainer merge and actual-main verification before checking the
+remaining two criteria and closing #77. Record actual measured
+Python patch versions; existing requirements are not a fully
+hash-locked transitive environment. Evidence workflows remain
+separate and not for merge. No release signoff or mypy promotion.
+
+### Measured cumulative result — 2026-12-17
+
+[Validate #727](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50080714581)
+8/8 SUCCESS on initial verification candidate
+`74a76f0edcf0adffd9ef2d8a7eff344d3566d549`, 689 passed per pin. Minimum
+coverage: lines 2285/2332 (97.98%), branches 584/634 (92.11%),
+combined 2869/2966 (96.73%); 47 missed statements and 50 missed
+branches. Newly covered config_flow.py:664/671 and two branch
+paths; :588 remains uncovered. No production change or exclusion.
+Advisory B009/PYI025, TRY003 x6, TRY400 x2 and two existing TRY004
+exceptions unchanged. Required Ruff/format clean (62 Python files).
+
+[Corrected cumulative research run #2](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50081283815)
+4/4 SUCCESS. Temporary evidence commit
+`8adef472b7064a546532aabbda636fcdbd13b939`, tree
+`3ab020e2b75166fb0848dd0c90ee357b890690b3`, checks out the
+above initial verification candidate and exact original baseline.
+Evidence branch is not for merge. Python 3.14.10 on minimum/previous,
+3.14.11 on legacy/current; mypy 1.19.1, pip check successful on all.
+The [initial run #1](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50080871728)
+passed all eight full suites but failed raw test collection output
+comparison. Corrected probe fixes hash seed and compares sorted,
+unique exact test IDs, not collection order. This does not sort
+schema/selector dictionaries. Initial run excluded from final
+full-matrix evidence; no candidate code or test correction.
+
+All four original-baseline and candidate full suites, with candidate
+characterization files copied to the disposable baseline, passed
+689 each; 689 unique test IDs identical per pin. Relative to the
+original suite of 674 tests, the added cases are 5 + 4 + 6 = 15.
+Only config_flow.py differs in the cumulative production tree:
+Stage 2 contextual filter and Stage 3 typing comments. Whole
+remaining production file bytes/AST unchanged. Direct comparison
+of exact source across stages verified the approved transformations.
+All six new flow cases pass on original baseline and candidate.
+They exercise actual HA flow manager and loaded runtime rather than
+mocking reload; do not claim a separate serialized end-to-end
+trace comparison.
+
+Per pin 21 ordered records (six schemas and fifteen selectors,
+not 21 forms), 1,206 validation outcomes (126 config, 960 options,
+120 selector). Same-pin JSON byte-identical with raw nested
+key/field order, marker types/defaults/suggestions and error paths.
+SHA256 minimum
+`de8623a614873673b8d0f32e3bd8c9d689f44c697ff8d23f806f73f2ee4f30dc`,
+each newer pin
+`90963e0ff3145845cd391f1f71195e049fb31820e346cc1bd149330fd0973c4f`.
+Both disposable reconfigure negative controls (force reload on
+unchanged entry, lose own-entry exclusion) each trigger one failure
+on minimum/current, restored clean. Stage 2 selector and Stage 3
+schema identity negative controls remain separately recorded and
+reviewed; cumulative production unchanged since accepted Stage 3.
+
+| Core | Original mypy | Stage 2 | Final advisory | Final with warn-unused-ignores |
+| --- | --- | --- | --- | --- |
+| 2026.6.0 | 0 | 0 | 0 | 3 unused-ignore |
+| 2026.10.4 | 4 | 3 | 0 | 0 |
+| 2026.11.1 | 4 | 3 | 0 | 0 |
+| 2026.12.2 | 4 | 3 | 0 | 0 |
+
+Original newer-pin diagnostics match the full Stage 1 messages.
+Stage 3 strip/restore witness remains applicable to the unchanged
+production file: exactly three local arg-type exceptions at
+647/680/770, necessary only on newer pins. The strict additional
+command measures three unused-ignore messages on minimum at those
+exact lines, no findings on the other pins. This is measured debt,
+not an enabled policy. Preserve the existing advisory invocation.
+All four original issues dispositioned (one actual typing refactor,
+three bounded exceptions), no unexplained findings under the
+current command. No suppression-free or strict-gate clearance.
+
+This documentation-only evidence update does not modify measured
+production or tests. Exact final documentation HEAD CI, two
+independent reviews and maintainer merge/actual-main acceptance
+remain required before closing Issue #77. No release signoff.
