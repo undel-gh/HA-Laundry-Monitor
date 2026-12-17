@@ -418,3 +418,80 @@ baseline. Record actual complete diagnostics, exception inventory,
 coverage and advisory deltas. Keep mypy advisory; Stage 4 final
 verification separate. No runtime, schema, requirements, HA
 minimum, permanent workflow or release change.
+
+## Stage 3 — accepted baseline
+
+[PR #80](https://github.com/undel-gh/HA-Laundry-Monitor/pull/80) merged at
+`ac96e6028fe6217e72ee1a094d2318390ca6d420`. [Validate #725](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50059312010)
+and [actual-main #726](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50078789445)
+8/8 SUCCESS, 683 tests per pin. Two independent reviews and
+[corrected research run #2](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50060088706)
+confirmed executable AST parity and same-pin ordered equivalence
+of six schemas and 1,086 validation outcomes per pin; exact schema
+object identity; all tested alternative static approaches failed
+at least one supported pin. Three explicitly bounded arg-type
+exceptions accepted at config_flow.py:647/680/770. Stage 3 criterion
+satisfied. Review 1 additionally measured warn-unused-ignores on
+minimum (three unused-ignore findings) and current (zero).
+No stricter gate change. Initial evidence run #1 excluded from final
+matrix due to probe-only JSON serialization of a voluptuous marker
+in the error path, corrected on the separate evidence branch.
+
+## Stage 4 — cumulative verification (candidate)
+
+Original Issue #77 production baseline
+`8e14540c63d1bf758c8972e9dd85c0785c424137`
+(accepted #57, before research-only #78); Stage 4 base
+`ac96e6028fe6217e72ee1a094d2318390ca6d420` (accepted #80). Candidate changes tests
+and maintainer documentation only, no production or permanent
+workflow/requirements changes. Compare cumulative production delta:
+contextual entity filter constructor from #79, and comments only
+from #80. All other production paths unchanged.
+
+Six additional real flow characterization cases: changed/unchanged
+reconfigure and duplicate-then-correct reconfigure (loaded runtime,
+entry data/title/options, successful abort reason, no reload when
+unchanged or rejected, actual replacement when changed), malformed
+user input rejected by HA before entry creation and successful retry,
+options rejection/correction without and with current sensor (saved
+values on error, entry/runtime unchanged on rejection, new options
+and actual reload on correction). Expected 689 tests per Core.
+Existing config/options/identity tests remain untouched. Re-run
+all candidate flow tests on exact original baseline in disposable
+worktrees, including the Stage 2/3 characterization files. Compare
+complete test-ID inventory and full suites on both sides. Check
+ordered cumulative form/validation differential as in Stage 3,
+plus selector metadata and validation from Stage 2. Compare within
+each actual pin, not across upstream versions. Preserve raw key
+order, marker defaults/suggestions, error paths and field order.
+Negative controls include forced reload on unchanged reconfigure
+and loss of own-entry exclusion; restore all temporary mutations.
+
+### Final exception inventory (candidate)
+
+Under existing advisory mypy 1.19.1 invocation, original minimum
+0 and newer 4 each; Stage 2 minimum 0/newer 3 each; Stage 3
+reported 0 on each pin. One diagnostic removed by contextual typing;
+three nominal mismatches explicitly dispositioned, not eliminated.
+Exactly three `type: ignore[arg-type]` comments, at the three
+`async_show_form(data_schema=...)` boundaries. No new broad
+suppression, cast or unchecked bridge. On minimum the comments are
+redundant. Removing all three must recover exact original Stage 2
+arg-type messages (line anchors may shift if rationale remains).
+Measure warn-unused-ignores separately on every pin; expected
+three on minimum, zero on newer. This is advisory research only,
+not a new gate. Re-check each expression when edited (ignore also
+covers other arg-type diagnostics on that line), on Core pin bumps,
+minimum-version changes, upstream alias/annotation changes or
+stricter mypy policy. Remove only when justified by actual cross-pin
+evidence. Private HA serializer remains test-only; revisit at pin
+bumps. Preserve intentional B009, existing PYI025 and expanded TRY
+advisory inventories. No suppression-free clearance claim.
+
+Stage 4 acceptance requires full cumulative same-pin measurement,
+existing CI on exact candidate, independent review of two reports,
+maintainer merge and actual-main verification before checking the
+remaining two criteria and closing #77. Record actual measured
+Python patch versions; existing requirements are not a fully
+hash-locked transitive environment. Evidence workflows remain
+separate and not for merge. No release signoff or mypy promotion.

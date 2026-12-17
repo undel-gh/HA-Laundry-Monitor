@@ -382,3 +382,20 @@ minimum-Core missing-attribute finding. Retain the single dynamic
 lookup, no noqa or required-gate change. Existing PYI025 and expanded
 TRY003 x6/TRY400 x2 and two TRY004 exceptions remain. Mypy stays
 advisory; #57 closure is not all-pin typing clearance or release signoff.
+
+### Issue #77 — final verification candidate
+
+See [config flow typing research](CONFIG_FLOW_TYPING.md) for the
+cumulative baseline, source witnesses and exception inventory.
+Accepted #79 removes the selector typeddict-item by contextual
+typing; accepted #80 retains three line-local arg-type exceptions
+at config_flow.py:647/680/770, backed by actual runtime class
+identity and same-pin behavior. Current advisory invocation
+reports zero findings across the four pinned Core versions
+(independently measured in Stage 3). The three exceptions are
+redundant on minimum; warn-unused-ignores is not part of current
+policy and produces three findings there. Do not equate reported
+zero with suppression-free typing or stricter-policy clearance.
+Revisit on upstream/minimum/policy changes and edits to those
+expressions. Stage 4 verifies the cumulative result; no required
+gate promotion, release signoff or automatic 1.0.0 readiness claim.
