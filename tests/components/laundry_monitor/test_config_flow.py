@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import pytest
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.data_entry_flow import FlowManagerIndexView
 
-from custom_components.laundry_monitor.config_flow import _config_schema
+from custom_components.laundry_monitor.config_flow import _config_schema, _entity_selector
 from custom_components.laundry_monitor.const import (
     CONF_CURRENT_SENSOR,
     CONF_DOOR_SENSOR,
     CONF_ELECTRICAL_SPIN_POWER_THRESHOLD,
+    CONF_ENERGY_SENSOR,
     CONF_HYBRID_SPIN_ENABLED,
+    CONF_LEAK_SENSOR,
+    CONF_PLUG_SWITCH,
     CONF_POWER_SENSOR,
     CONF_TRACK_LAUNDRY,
     CONF_VIBRATION_SENSOR,
@@ -189,3 +194,105 @@ def test_name_selector_serialization() -> None:
     assert config["multiple"] is False
     assert selector("New washer") == "New washer"
     assert schema({CONF_POWER_SENSOR: "sensor.power"})[CONF_NAME] == "Saved washer"
+
+
+@pytest.mark.parametrize(
+    ("domain", "device_class", "expected_filter"),
+    [
+        ("switch", None, {"domain": ["switch"]}),
+        ("sensor", "power", {"domain": ["sensor"], "device_class": ["power"]}),
+        (
+            "binary_sensor",
+            ["door", "opening"],
+            {"domain": ["binary_sensor"], "device_class": ["door", "opening"]},
+        ),
+    ],
+    ids=["omitted", "single", "multiple"],
+)
+def test_entity_selector_nested_filter_contract(
+    domain: str,
+    device_class: str | list[str] | None,
+    expected_filter: dict[str, list[str]],
+) -> None:
+    """Preserve nested metadata and existing HA selection validation."""
+    selector = _entity_selector(domain=domain, device_class=device_class)
+    assert selector.serialize() == {
+        "selector": {
+            "entity": {
+                "filter": [expected_filter],
+                "multiple": False,
+                "reorder": False,
+            }
+        }
+    }
+    assert selector(f"{domain}.example") == f"{domain}.example"
+    # Nested filter metadata does not enforce the domain on the backend.
+    assert selector("light.other") == "light.other"
+    with pytest.raises(vol.Invalid):
+        selector("not an entity id")
+
+
+@pytest.mark.parametrize("reconfigure", [False, True], ids=["user", "reconfigure"])
+async def test_entity_filters_in_serialized_config_form(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    reconfigure: bool,
+) -> None:
+    """Check all seven selectors through the real HA flow serializer."""
+    filters = {
+        CONF_POWER_SENSOR: ("sensor", ["power"]),
+        CONF_CURRENT_SENSOR: ("sensor", ["current"]),
+        CONF_DOOR_SENSOR: ("binary_sensor", ["door", "opening"]),
+        CONF_VIBRATION_SENSOR: ("binary_sensor", ["vibration"]),
+        CONF_LEAK_SENSOR: ("binary_sensor", ["moisture"]),
+        CONF_ENERGY_SENSOR: ("sensor", ["energy"]),
+        CONF_PLUG_SWITCH: ("switch", None),
+    }
+    saved = {
+        key: f"{domain}.washer_{index}"
+        for index, (key, (domain, _classes)) in enumerate(filters.items())
+    }
+    context = {"source": config_entries.SOURCE_USER}
+    if reconfigure:
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            title="Saved washer",
+            data={CONF_NAME: "Saved washer", CONF_TRACK_LAUNDRY: True, **saved},
+        )
+        entry.add_to_hass(hass)
+        context = {
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        }
+    result = await hass.config_entries.flow.async_init(DOMAIN, context=context)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {}
+    markers = {
+        marker.schema: (marker, selector)
+        for marker, selector in result["data_schema"].schema.items()
+    }
+    fields = FlowManagerIndexView(hass.config_entries.flow)._prepare_result_json(
+        result
+    )["data_schema"]
+    serialized = {field["name"]: field for field in fields}
+    assert list(serialized) == [CONF_NAME, *filters, CONF_TRACK_LAUNDRY]
+    for key, (domain, classes) in filters.items():
+        expected_filter = {"domain": [domain]}
+        if classes is not None:
+            expected_filter["device_class"] = classes
+        marker, selector = markers[key]
+        marker_type = vol.Required if key == CONF_POWER_SENSOR else vol.Optional
+        assert isinstance(marker, marker_type)
+        assert marker.description == {
+            "suggested_value": saved[key] if reconfigure else None
+        }
+        expected = {
+            "entity": {
+                "filter": [expected_filter],
+                "multiple": False,
+                "reorder": False,
+            }
+        }
+        assert selector.serialize()["selector"] == expected
+        assert serialized[key]["selector"] == expected
+        assert selector(saved[key]) == saved[key]
