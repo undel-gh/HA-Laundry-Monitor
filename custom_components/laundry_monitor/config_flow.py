@@ -23,7 +23,6 @@ from homeassistant.const import (
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
-    EntityFilterSelectorConfig,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -142,14 +141,14 @@ def _entity_selector(
     device_class: str | list[str] | None = None,
 ) -> EntitySelector:
     """Create an entity selector using the current filter syntax."""
-    entity_filter = EntityFilterSelectorConfig(domain=domain)
-
-    if device_class is not None:
-        entity_filter["device_class"] = device_class
-
-    return EntitySelector(
-        EntitySelectorConfig(filter=entity_filter),
-    )
+    # Let the installed Core's filter TypedDict type provide the context.
+    if device_class is None:
+        config = EntitySelectorConfig(filter={"domain": domain})
+    else:
+        config = EntitySelectorConfig(
+            filter={"domain": domain, "device_class": device_class},
+        )
+    return EntitySelector(config)
 
 
 def _number_selector(

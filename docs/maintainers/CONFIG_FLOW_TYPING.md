@@ -288,3 +288,55 @@ implementation candidates remain independent; Stage 4 final
 matrix-wide verification and disposition. No release signoff,
 minimum-version change or mypy promotion. A clean minimum is
 not yet a clean four-pin typing matrix.
+
+## Stage 1 — accepted baseline
+
+[PR #78](https://github.com/undel-gh/HA-Laundry-Monitor/pull/78) merged at
+`2e09f71ef2a79c4a4529fae563373bee940dd40c`. [Validate #719](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/49838502160)
+and [actual-main #721](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50041489891)
+8/8 SUCCESS, 674 tests per pin, minimum coverage and advisory unchanged.
+Both independent reviewers reproduced exact diagnostic messages,
+distribution versions, runtime schema identity and stable-tag source
+boundaries. Research-only first criterion accepted. Probe branch not
+merged. Python 3.14.10 was measured, not a hard patch-version pin.
+
+## Stage 2 — contextual entity filter typing (candidate)
+
+Remove the standalone EntityFilterSelectorConfig constructor and
+import. In each branch construct the common-key dictionary directly
+under EntitySelectorConfig(filter=...), giving mypy the actual
+installed Core's contextual TypedDict type. The None branch omits
+device_class, the other supplies the original str or list[str] value.
+No new compatibility type, version check, cast, suppression or
+normalization. The same ordinary dict keys and insertion order reach
+EntitySelector, which still performs HA's own normalization.
+No change to the selector's call validation, legacy top-level fields,
+schema builders, flow behavior or options. Do not equate nested
+frontend filtering with backend domain enforcement.
+
+Add three direct characterization cases (omitted, single, multiple
+device classes), including exact serialized nested metadata,
+cross-domain selection behavior and malformed entity-id rejection,
+and two actual HA user/reconfigure flow cases comparing all seven
+entity selectors, required/optional markers, suggested values,
+serialized field order and actual HA form serializer output.
+Expected 679 tests per Core. The actual private HA serialization
+helper is used only in characterization tests, not production;
+its observed contract is the same across the four pinned versions.
+
+Required independent verification: copy only the candidate
+test_config_flow.py into an exact base checkout and run it on base
+and candidate in each of the four actual Core environments.
+Compare full ordered serialized config form field lists and
+validation outputs/errors on same-pin base/head, including default
+and saved data. Existing options schemas and flow logic remain
+unchanged; broader form differential belongs to Stage 3/4.
+Negative controls: remove filter, omit device_class, move filter
+keys to legacy top-level, collapse door/opening to one class.
+The new tests must detect each change. Record full mypy messages
+on every pin, minimum remains 0 and expected newer delta 4 to 3
+(only typeddict-item removed, three arg-type messages preserved
+with any line shifts). Verify actual coverage/advisory delta;
+no required gate or schema migration. Exact-head full CI, separate
+four-pin evidence run and independent reviews required, then
+maintainer merge and actual-main verification before criterion 2.
