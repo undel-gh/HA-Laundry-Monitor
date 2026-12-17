@@ -126,12 +126,16 @@ jobs:
           def type_name(value):
               t = type(value)
               return t.__module__ + "." + t.__qualname__
+          def path_component(part):
+              if isinstance(part, vol.Marker):
+                  return {"marker_type": type_name(part), "schema": part.schema}
+              return part
           def outcome(fn, value):
               try:
                   return {"value": fn(value)}
               except Exception as exc:
                   return {"exception": type_name(exc), "message": str(exc),
-                          "errors": [(type_name(e), str(e), list(e.path)) for e in getattr(exc, "errors", [])]}
+                          "errors": [(type_name(e), str(e), [path_component(p) for p in e.path]) for e in getattr(exc, "errors", [])]}
           def metadata(schema):
               assert type(schema) is vol.Schema
               assert type(schema) in get_args(get_type_hints(FlowHandler.async_show_form)["data_schema"])
