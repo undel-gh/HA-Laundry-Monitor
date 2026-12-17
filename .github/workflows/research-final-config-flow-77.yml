@@ -119,14 +119,18 @@ jobs:
             cp "tests/components/laundry_monitor/$file" "$RUNNER_TEMP/schema-base/tests/components/laundry_monitor/$file"
           done
       - name: Replay full candidate suite on original baseline and candidate
+        env:
+          PYTHONHASHSEED: "0"
         run: |
           (cd "$RUNNER_TEMP/schema-base" && python -m pytest -q)
           python -m pytest -q
           (cd "$RUNNER_TEMP/schema-base" && python -m pytest --collect-only -q) > "$RUNNER_TEMP/base.ids"
           python -m pytest --collect-only -q > "$RUNNER_TEMP/head.ids"
-          grep '::' "$RUNNER_TEMP/base.ids" > "$RUNNER_TEMP/base.testids"
-          grep '::' "$RUNNER_TEMP/head.ids" > "$RUNNER_TEMP/head.testids"
-          cmp "$RUNNER_TEMP/base.testids" "$RUNNER_TEMP/head.testids"
+          grep '^tests/.*::' "$RUNNER_TEMP/base.ids" | LC_ALL=C sort > "$RUNNER_TEMP/base.testids"
+          grep '^tests/.*::' "$RUNNER_TEMP/head.ids" | LC_ALL=C sort > "$RUNNER_TEMP/head.testids"
+          diff -u "$RUNNER_TEMP/base.testids" "$RUNNER_TEMP/head.testids"
+          test "$(wc -l < "$RUNNER_TEMP/head.testids")" -eq 689
+          test "$(sort -u "$RUNNER_TEMP/head.testids" | wc -l)" -eq 689
           wc -l "$RUNNER_TEMP/head.testids"
       - name: Compare ordered schema metadata and validation
         env:
