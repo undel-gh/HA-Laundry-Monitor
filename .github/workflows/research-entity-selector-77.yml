@@ -1,0 +1,205 @@
+name: Entity selector typing differential research (temporary)
+on:
+  push:
+    branches:
+      - research/entity-selector-typing-77-probe
+    paths:
+      - .github/workflows/research-entity-selector-77.yml
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Selector differential (${{ matrix.pin }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pin: minimum
+            core: "2026.6.0"
+            fixture_dist: pytest-homeassistant-custom-component
+            fixture: "0.13.336"
+            requirements: requirements_test_min.txt
+          - pin: legacy
+            core: "2026.10.4"
+            fixture_dist: pytest-homeassistant-custom-component
+            fixture: "0.13.375"
+            requirements: requirements_test_legacy.txt
+          - pin: previous
+            core: "2026.11.1"
+            fixture_dist: pytest-homeassistant
+            fixture: "2026.11.1"
+            requirements: requirements_test_previous.txt
+          - pin: current
+            core: "2026.12.2"
+            fixture_dist: pytest-homeassistant
+            fixture: "2026.12.2"
+            requirements: requirements_test.txt
+    steps:
+      - name: Check out exact candidate (not research commit)
+        uses: actions/checkout@v6
+        with:
+          ref: ba90e2b78bb0bb094b172e9633e5940ab3bf45e0
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify source identity
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "ba90e2b78bb0bb094b172e9633e5940ab3bf45e0"
+          git diff --exit-code
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install existing pinned requirements and mypy
+        run: |
+          python -m pip install -r ${{ matrix.requirements }}
+          python -m pip install mypy==1.19.1
+          python -m pip check
+
+      - name: Verify actual versions
+        env:
+          EXPECTED_HA: ${{ matrix.core }}
+          EXPECTED_FIXTURE_DIST: ${{ matrix.fixture_dist }}
+          EXPECTED_FIXTURE: ${{ matrix.fixture }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          from importlib import metadata
+          from homeassistant.const import __version__
+          print(sys.version)
+          assert __version__ == metadata.version("homeassistant") == os.environ["EXPECTED_HA"]
+          assert metadata.version(os.environ["EXPECTED_FIXTURE_DIST"]) == os.environ["EXPECTED_FIXTURE"]
+          assert metadata.version("mypy") == "1.19.1"
+          for name in ("homeassistant", "mypy", "pytest", "voluptuous", "probatio"):
+              try:
+                  print(name, metadata.version(name))
+              except metadata.PackageNotFoundError:
+                  print(name, "not installed")
+          PY
+      - name: Create exact base worktree
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/selector-base" 2e09f71ef2a79c4a4529fae563373bee940dd40c
+          test "$(git -C "$RUNNER_TEMP/selector-base" rev-parse HEAD)" = "2e09f71ef2a79c4a4529fae563373bee940dd40c"
+          cp tests/components/laundry_monitor/test_config_flow.py "$RUNNER_TEMP/selector-base/tests/components/laundry_monitor/test_config_flow.py"
+          git -C "$RUNNER_TEMP/selector-base" diff --stat
+      - name: Replay candidate config and options flow tests on exact base and head
+        run: |
+          (cd "$RUNNER_TEMP/selector-base" && python -m pytest -q tests/components/laundry_monitor/test_config_flow.py tests/components/laundry_monitor/test_options_flow.py)
+          python -m pytest -q tests/components/laundry_monitor/test_config_flow.py tests/components/laundry_monitor/test_options_flow.py
+      - name: Compare exact same-pin serialized forms and validation
+        env:
+          PYTHONHASHSEED: "0"
+        run: |
+          cat > "$RUNNER_TEMP/selector-probe.py" <<'PY'
+          import json
+          from homeassistant.data_entry_flow import FlowResultType
+          from homeassistant.helpers.data_entry_flow import FlowManagerIndexView
+          from custom_components.laundry_monitor.config_flow import _config_schema, _options_schema, _entity_selector
+          from custom_components.laundry_monitor.const import (
+              CONF_POWER_SENSOR, CONF_CURRENT_SENSOR, CONF_DOOR_SENSOR, CONF_VIBRATION_SENSOR,
+              CONF_LEAK_SENSOR, CONF_ENERGY_SENSOR, CONF_PLUG_SWITCH, CONF_TRACK_LAUNDRY,
+          )
+          from homeassistant.const import CONF_NAME
+          
+          saved = {
+              CONF_NAME: "Saved washer", CONF_POWER_SENSOR: "sensor.power",
+              CONF_CURRENT_SENSOR: "sensor.current", CONF_DOOR_SENSOR: "binary_sensor.door",
+              CONF_VIBRATION_SENSOR: "binary_sensor.vibration", CONF_LEAK_SENSOR: "binary_sensor.leak",
+              CONF_ENERGY_SENSOR: "sensor.energy", CONF_PLUG_SWITCH: "switch.plug",
+              CONF_TRACK_LAUNDRY: True,
+          }
+          out = {}
+          def outcome(fn, value):
+              try:
+                  return {"value": fn(value)}
+              except Exception as exc:
+                  return {"exception": type(exc).__qualname__, "message": str(exc)}
+          def serialize(schema):
+              return FlowManagerIndexView(None)._prepare_result_json(
+                  {"type": FlowResultType.FORM, "data_schema": schema}
+              )["data_schema"]
+          for domain in ("sensor", "binary_sensor", "switch"):
+              for device_class in (None, "power", ["door", "opening"], [], ""):
+                  s = _entity_selector(domain=domain, device_class=device_class)
+                  out[f"selector:{domain}:{device_class!r}"] = {
+                      "serialized": s.serialize(),
+                      "validation": [outcome(s, v) for v in ("sensor.power", "switch.plug", "not an entity id", "", 0, None, [], ["sensor.power"])],
+                  }
+          inputs = [{}, {CONF_POWER_SENSOR: "sensor.power"}, saved,
+                    {CONF_POWER_SENSOR: "invalid"}, {**saved, CONF_DOOR_SENSOR: "invalid"},
+                    {**saved, CONF_TRACK_LAUNDRY: "bad"}, {**saved, CONF_POWER_SENSOR: None},
+                    {**saved, CONF_POWER_SENSOR: "switch.other"}, {**saved, "unexpected": 1}]
+          for name, schema in (
+              ("config_default", _config_schema()),
+              ("config_saved", _config_schema(saved)),
+              ("options_default", _options_schema()),
+              ("options_current", _options_schema(current_sensor_configured=True)),
+          ):
+              out[name] = {"serialized": serialize(schema)}
+              if name.startswith("config"):
+                  out[name]["validation"] = [outcome(schema, v) for v in inputs]
+          print(json.dumps(out, sort_keys=True, ensure_ascii=True))
+          PY
+          (cd "$RUNNER_TEMP/selector-base" && PYTHONPATH="$PWD" python "$RUNNER_TEMP/selector-probe.py") > "$RUNNER_TEMP/base.json"
+          PYTHONPATH="$PWD" python "$RUNNER_TEMP/selector-probe.py" > "$RUNNER_TEMP/head.json"
+          cmp "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
+          sha256sum "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
+          python -c 'import json,sys; print("Matched records:", len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/head.json"
+      - name: Measure exact base and candidate mypy
+        run: |
+          python -m mypy --version
+          (cd "$RUNNER_TEMP/selector-base" && python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor) > "$RUNNER_TEMP/base.mypy" 2>&1 || test "$?" = 1
+          python -m mypy --python-version 3.14 --follow-imports=silent --no-incremental --show-error-codes custom_components/laundry_monitor > "$RUNNER_TEMP/head.mypy" 2>&1 || test "$?" = 1
+          echo "BASE"
+          cat "$RUNNER_TEMP/base.mypy"
+          echo "HEAD"
+          cat "$RUNNER_TEMP/head.mypy"
+          python - "$RUNNER_TEMP/base.mypy" "$RUNNER_TEMP/head.mypy" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+          def diagnostics(path):
+              return [re.sub(r":\d+: error:", ": error:", line) for line in Path(path).read_text().splitlines() if ": error:" in line]
+          base, head = map(diagnostics, sys.argv[1:])
+          assert head == [line for line in base if "[typeddict-item]" not in line]
+          assert len(base) in (0, 4)
+          assert len(head) == (0 if not base else 3)
+          PY
+      - name: Negative controls (disposable mutation)
+        if: matrix.pin == 'minimum' || matrix.pin == 'current'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          p = Path("custom_components/laundry_monitor/config_flow.py")
+          original = p.read_text()
+          needle = 'filter={"domain": domain, "device_class": device_class},'
+          variants = {
+              "remove-filter": ('config = EntitySelectorConfig(filter={"domain": domain})', 'config = EntitySelectorConfig()'),
+              "omit-device-class": (needle, 'filter={"domain": domain},'),
+              "legacy-top-level": (needle, 'domain=domain, device_class=device_class,'),
+              "collapse-door-opening": (needle, 'filter={"domain": domain, "device_class": device_class[0] if isinstance(device_class, list) else device_class},'),
+          }
+          try:
+              for name, (old, new) in variants.items():
+                  assert original.count(old) == 1, name
+                  p.write_text(original.replace(old, new))
+                  result = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/components/laundry_monitor/test_config_flow.py", "-k", "nested_filter_contract"], capture_output=True, text=True)
+                  print(name, "exit", result.returncode, result.stdout, result.stderr, flush=True)
+                  assert result.returncode == 1 and "failed" in result.stdout, name
+          finally:
+              p.write_text(original)
+          PY
+      - name: Verify candidate unchanged and clean disposable base
+        run: |
+          test "$(git rev-parse HEAD)" = "ba90e2b78bb0bb094b172e9633e5940ab3bf45e0"
+          git diff --exit-code
+          git worktree remove --force "$RUNNER_TEMP/selector-base"
