@@ -145,7 +145,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: ${{ matrix.requirements }}
+          cache-dependency-path: |
+            ${{ matrix.requirements }}
+            requirements_test_constraints.txt
 
       - name: Install Core-specific test dependencies
         run: |
