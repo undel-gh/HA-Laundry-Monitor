@@ -1,6 +1,7 @@
 # Full regression suite: current Home Assistant Core (2026.11+).
 # Use the official pytest-homeassistant package matching Core exactly.
 # Do not install pytest-homeassistant-custom-component in this environment.
+-c requirements_test_constraints.txt
 pytest==9.2.0
 homeassistant==2026.12.2
 pytest-homeassistant==2026.12.2

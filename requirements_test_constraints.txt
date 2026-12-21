@@ -1,0 +1,5 @@
+# Temporary test-only compatibility constraint (Issue #82).
+# habluetooth 10.0.1 lacks the recover_adapter fixture patch target;
+# 9.0.0 was the last known-good version on all four supported Core pins.
+# Revisit only with clean unconstrained installs and full matrix verification.
+habluetooth==9.0.0

@@ -1,6 +1,7 @@
 # Full regression suite: previous official Home Assistant Core (persistence baseline).
 # Use the official pytest-homeassistant package matching Core exactly.
 # Do not install pytest-homeassistant-custom-component in this environment.
+-c requirements_test_constraints.txt
 pytest==9.0.3
 homeassistant==2026.11.1
 pytest-homeassistant==2026.11.1

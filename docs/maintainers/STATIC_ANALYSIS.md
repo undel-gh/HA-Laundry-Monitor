@@ -14,6 +14,39 @@ python -m unittest discover -s scripts -p test_check_doc_links.py
 python scripts/check_doc_links.py
 ```
 
+## Temporary test dependency constraint (Issue #82)
+
+All four Core-specific requirements files include
+`requirements_test_constraints.txt` via pip's `-c` option, for both
+local development and CI. The shared constraint selects
+`habluetooth==9.0.0` when the transitive dependency is required; it
+does not add an integration runtime dependency. The CI pip cache
+hash includes both the matrix requirements and the shared constraint.
+
+Scheduled [Validate #732](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50606490358)
+(2026-12-20) passed 689 tests in each environment; scheduled
+[Validate #733](https://github.com/undel-gh/HA-Laundry-Monitor/actions/runs/50780299065)
+(2026-12-21) produced 689 setup errors in each, on the same main
+commit `7788ce8808d05ffc920ed202c12f2fdf7c29de95`.
+In all four installed-package lists, the only version change was
+`habluetooth` 9.0.0 to 10.0.1; `pip check` still passed.
+The shared pytest Bluetooth fixture patches
+`habluetooth.util.recover_adapter`, which is absent in 10.0.1.
+This is a fixture compatibility failure, not a failing integration
+test body. See [Issue #82](https://github.com/undel-gh/HA-Laundry-Monitor/issues/82).
+
+Revisit the temporary constraint when upstream dependency/fixture
+compatibility changes or a Core/fixture pin is updated. Before
+removing it, replay clean unconstrained installs in separate Python
+3.14 environments for every supported pin; record the resolved
+habluetooth version, successful `pip check`, exact Core/fixture
+version checks and full regression results, including the minimum
+coverage and existing validation gates. If a supported older pin
+still needs the constraint, scope it to that environment rather
+than weakening verification. Do not remove it merely because one
+newer Core passes. Whole-environment locking and floating-dependency
+canaries are separate policy work.
+
 ## Required read-only formatting (stage 6)
 
 Stage 5 applied the pinned Ruff 0.16.8 formatter mechanically in a separate PR (#55). The post-merge baseline is 54/54 Python files already formatted. The existing `Ruff check` job now runs `ruff format --check custom_components tests scripts` directly: exit 0 passes; any nonzero exit fails the job, including formatting differences (1) and tool failures. No exit-status override, `continue-on-error`, or write-mode formatter is used. The existing required check name is preserved; no new job or branch-protection change is needed.
